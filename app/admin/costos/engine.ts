@@ -47,7 +47,8 @@ export const ALIAS_PRECIO: Record<string, string> = {
   'aceite': 'aceite girasol',
   'aceite eloico': 'aceite alto oleico',
   'pan kalis': 'pan kalis golden',   // es el mismo pan
-  'mostaza': 'savora',               // la mostaza que se compra es Savora
+  'bolsa burger': 'bolsas deli burguer', // bolsa de delivery (factura: 50 por unidad)
+  'mostaza': 'savora',              // la mostaza que se compra es Savora
   'nalga bife': 'nalga',             // el bife se corta de la nalga
 };
 /**
@@ -56,9 +57,9 @@ export const ALIAS_PRECIO: Record<string, string> = {
  */
 export const PESO_POR_UNIDAD: Record<string, { clave: string; kg: number }> = {
   'queso chedar': { clave: 'cheddar en feta', kg: 1.66 / 140 },
-  // ESTIMADOS (no se pesaron): lámina Folex 25x37 ≈ 1 g (~1.000 por kg); hoja de aluminio térmico ≈ 1,5 g
-  'folex': { clave: 'folex', kg: 0.001 },
-  'papel termico aluminio': { clave: 'aluminio', kg: 0.0015 },
+  // Pesados en cocina: lámina Folex 25x37 = 2 g; hoja de aluminio térmico = 7 g
+  'folex': { clave: 'folex', kg: 0.002 },
+  'papel termico aluminio': { clave: 'aluminio', kg: 0.007 },
 };
 /**
  * Verduras procesadas en cocina: precio del kilo crudo y rendimiento (kg útiles por kg crudo).
