@@ -166,6 +166,35 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ total: clean.length, products: clean });
     }
 
+    // ── VENTAS por mes (solo lectura): suma el total en pesos de cada mes, sin devolver ventas sueltas ──
+    // Uso: ?action=sales_monthly&from=1&to=6 → recorre las páginas 1 a 6 (500 ventas c/u, de la más nueva a la más vieja).
+    // Devuelve `fin: true` cuando ya no hay más páginas. Los meses se cuentan en hora argentina (UTC-3).
+    if (action === 'sales_monthly') {
+      const from = Math.max(1, Number(req.nextUrl.searchParams.get('from') ?? '1'));
+      const to   = Math.min(from + 9, Number(req.nextUrl.searchParams.get('to') ?? String(from + 4)));
+      const porMes: Record<string, { ventas: number; total: number; porEstado: Record<string, { ventas: number; total: number }> }> = {};
+      let fin = false; let campos: string[] = [];
+      for (let page = from; page <= to; page++) {
+        const res = await fudoFetch('/sales', { 'page[size]': '500', 'page[number]': String(page), sort: '-createdAt' });
+        const data: any[] = Array.isArray(res) ? res : (res.data ?? []);
+        if (page === from) campos = Object.keys(data[0]?.attributes ?? {});
+        for (const s of data) {
+          const a = s.attributes ?? {};
+          const ts = a.createdAt ?? a.openedAt ?? '';
+          if (!ts) continue;
+          const mes = new Date(new Date(ts).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 7);
+          const total = Number(a.total) || 0;
+          const estado = String(a.saleState ?? a.state ?? a.status ?? (a.canceled || a.cancelled ? 'cancelada' : 'sin estado'));
+          const m = (porMes[mes] ??= { ventas: 0, total: 0, porEstado: {} });
+          m.ventas++; m.total += total;
+          const e = (m.porEstado[estado] ??= { ventas: 0, total: 0 });
+          e.ventas++; e.total += total;
+        }
+        if (data.length < 500) { fin = true; break; }
+      }
+      return NextResponse.json({ from, to, fin, campos, porMes });
+    }
+
     // ── VENTAS con items y nombres de producto ───────────────────────────────
     if (action === 'sales') {
       const desde = req.nextUrl.searchParams.get('desde') ?? '';
