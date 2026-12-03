@@ -195,6 +195,44 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ from, to, fin, campos, porMes });
     }
 
+    // ── VENTAS por mes y producto (solo lectura): unidades vendidas de cada producto por mes ──
+    // Uso: ?action=sales_items_monthly&from=1&to=3 → páginas de 500 ventas (máx 5 por llamada). Excluye ventas canceladas/anuladas.
+    if (action === 'sales_items_monthly') {
+      const from = Math.max(1, Number(req.nextUrl.searchParams.get('from') ?? '1'));
+      const to   = Math.min(from + 4, Number(req.nextUrl.searchParams.get('to') ?? String(from + 2)));
+      const { data: productsData } = await fudoGetAll('/products');
+      const productById: Record<string, string> = {};
+      for (const p of productsData) productById[p.id] = p.attributes?.name ?? `Producto #${p.id}`;
+      const porMes: Record<string, Record<string, number>> = {};
+      const estados: Record<string, number> = {};
+      let fin = false; let excluidas = 0;
+      for (let page = from; page <= to; page++) {
+        const res = await fudoFetch('/sales', { 'page[size]': '500', 'page[number]': String(page), sort: '-createdAt', include: 'items' });
+        const data: any[] = Array.isArray(res) ? res : (res.data ?? []);
+        const itemsById: Record<string, { q: number; p: string }> = {};
+        for (const inc of (res.included ?? [])) {
+          if (inc.type === 'Item') itemsById[inc.id] = { q: inc.attributes?.quantity ?? 1, p: inc.relationships?.product?.data?.id ?? '' };
+        }
+        for (const s of data) {
+          const a = s.attributes ?? {};
+          const ts = a.createdAt ?? a.openedAt ?? '';
+          if (!ts) continue;
+          const estado = String(a.saleState ?? a.state ?? a.status ?? 'sin estado');
+          estados[estado] = (estados[estado] ?? 0) + 1;
+          if (/cancel|anul|void/i.test(estado) || a.canceled || a.cancelled) { excluidas++; continue; }
+          const mes = new Date(new Date(ts).getTime() - 3 * 3600 * 1000).toISOString().slice(0, 7);
+          const m = (porMes[mes] ??= {});
+          for (const ref of (s.relationships?.items?.data ?? [])) {
+            const it = itemsById[ref.id]; if (!it || it.q <= 0) continue;
+            const nombre = productById[it.p] ?? `Producto #${it.p}`;
+            m[nombre] = (m[nombre] ?? 0) + it.q;
+          }
+        }
+        if (data.length < 500) { fin = true; break; }
+      }
+      return NextResponse.json({ from, to, fin, estados, excluidas, porMes });
+    }
+
     // ── VENTAS con items y nombres de producto ───────────────────────────────
     if (action === 'sales') {
       const desde = req.nextUrl.searchParams.get('desde') ?? '';
