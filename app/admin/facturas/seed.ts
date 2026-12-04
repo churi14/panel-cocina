@@ -8,12 +8,25 @@ export type ItemFactura = {
   uc: 'kg' | 'lt' | 'u';   // unidad en que se mide el contenido
   duda?: string;           // lo que no se pudo leer / confirmar
 };
+/** Un pago hecho a un proveedor por una factura (puede haber varios: pago parcial). */
+export type Pago = {
+  id: string;
+  fecha: string;           // YYYY-MM-DD
+  monto: number;
+  medio: 'transferencia' | 'tarjeta' | 'efectivo' | 'otro';
+  cuenta: string;          // cuenta bancaria, tarjeta o caja desde donde salió la plata
+  por: string;             // quién hizo el pago
+  nota?: string;
+};
 export type Factura = {
   id: string;
   proveedor: string;
   numero: string;
   fecha: string;           // YYYY-MM-DD
   items: ItemFactura[];
+  total?: number;          // total a pagar si no coincide con la suma de los renglones (IVA, percepciones)
+  vence?: string;          // YYYY-MM-DD
+  pagos?: Pago[];          // sin esta lista = "pagos sin registrar" (facturas anteriores al control de pagos)
 };
 
 const kg = (desc: string, insumo: string, cant: number, precio: number | null, duda?: string): ItemFactura =>

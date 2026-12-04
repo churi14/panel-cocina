@@ -1,12 +1,12 @@
 "use client";
 import React, { useEffect, useMemo, useState } from 'react';
-import { ReceiptText, HelpCircle, Plus, Trash2, Search, ChevronDown, ChevronUp, RotateCcw, AlertTriangle, Check } from 'lucide-react';
+import { ReceiptText, HelpCircle, Plus, Trash2, Search, ChevronDown, ChevronUp, RotateCcw, AlertTriangle, Check, Banknote } from 'lucide-react';
 import { supabase } from '../supabase';
 import { norm } from '../components/kitchenHelpers';
 import { formatNumero, formatPlata } from './format';
 import HopeSwitch from './HopeSwitch';
 import { PrecioInput, usePrecios } from './costos/shared';
-import { FACTURAS_SEED, type Factura, type ItemFactura } from './facturas/seed';
+import { FACTURAS_SEED, type Factura, type ItemFactura, type Pago } from './facturas/seed';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Registro de facturas: lo que se compró, a qué proveedor y a qué precio.
@@ -16,7 +16,7 @@ import { FACTURAS_SEED, type Factura, type ItemFactura } from './facturas/seed';
 // ─────────────────────────────────────────────────────────────────────────────
 
 const LS = 'registro_facturas_v1';
-type Vista = 'facturas' | 'insumos';
+type Vista = 'facturas' | 'pagos' | 'insumos';
 const UC: ItemFactura['uc'][] = ['kg', 'lt', 'u'];
 
 const fecha = (iso: string) => { const [y, m, d] = iso.split('-'); return d ? `${d}/${m}/${y}` : iso; };
@@ -25,6 +25,57 @@ const totalItem = (i: ItemFactura) => (i.precio !== null ? i.cant * i.precio : 0
 const totalFactura = (f: Factura) => f.items.reduce((s, i) => s + totalItem(i), 0);
 const duda = (i: ItemFactura) => !!i.duda || i.precio === null || !i.cont;
 const nuevoId = () => `f${Date.now().toString(36)}`;
+const hoy = () => new Date().toLocaleDateString('en-CA');
+
+// ── Pagos ──
+// Sin lista de pagos = "sin registrar" (facturas de antes del control de pagos): no se las trata como deuda.
+const totalAPagar = (f: Factura) => f.total ?? totalFactura(f);
+const pagado = (f: Factura) => (f.pagos ?? []).reduce((s, p) => s + p.monto, 0);
+const saldo = (f: Factura) => Math.max(0, totalAPagar(f) - pagado(f));
+type EstadoPago = 'sin_registrar' | 'pendiente' | 'parcial' | 'pagada' | 'de_mas';
+const estadoPago = (f: Factura): EstadoPago => {
+  if (!f.pagos) return 'sin_registrar';
+  const t = totalAPagar(f), p = pagado(f);
+  if (p <= 0) return 'pendiente';
+  if (t > 0 && p > t + 1) return 'de_mas';
+  if (t > 0 && p < t - 1) return 'parcial';
+  return 'pagada';
+};
+const ESTADO: Record<EstadoPago, { texto: string; cls: string }> = {
+  sin_registrar: { texto: 'Pago sin registrar', cls: 'text-slate-400 bg-slate-500/10' },
+  pendiente: { texto: 'Por pagar', cls: 'text-amber-400 bg-amber-500/15' },
+  parcial: { texto: 'Pago parcial', cls: 'text-amber-400 bg-amber-500/15' },
+  pagada: { texto: 'Pagada', cls: 'text-emerald-400 bg-emerald-500/15' },
+  de_mas: { texto: 'Pagada de más', cls: 'text-red-400 bg-red-500/20' },
+};
+const MEDIOS: Pago['medio'][] = ['transferencia', 'tarjeta', 'efectivo', 'otro'];
+const sinDetalle = (p: Pago) => !!p.nota?.startsWith('Marcada como pagada');
+const dias = (a: string, b: string) => Math.abs((new Date(a).getTime() - new Date(b).getTime()) / 86400000);
+const mismoProveedor = (a: Factura, b: Factura) => !!norm(a.proveedor) && norm(a.proveedor) === norm(b.proveedor);
+
+/** Pagos que se parecen a otro: mismo proveedor, mismo monto y a menos de 15 días. Devuelve los ids de pago sospechosos. */
+function pagosDobles(facturas: Factura[]): Set<string> {
+  const todos = facturas.flatMap(f => (f.pagos ?? []).filter(p => !sinDetalle(p)).map(p => ({ f, p })));
+  const out = new Set<string>();
+  for (let i = 0; i < todos.length; i++) for (let j = i + 1; j < todos.length; j++) {
+    const a = todos[i], b = todos[j];
+    if (mismoProveedor(a.f, b.f) && Math.abs(a.p.monto - b.p.monto) < 1 && dias(a.p.fecha, b.p.fecha) <= 15) { out.add(a.p.id); out.add(b.p.id); }
+  }
+  return out;
+}
+
+/** Avisos antes de guardar un pago nuevo (pago de más, factura ya pagada, mismo monto al mismo proveedor). */
+function avisosPago(facturas: Factura[], f: Factura, nuevo: Pago): string[] {
+  const av: string[] = [];
+  const est = estadoPago(f);
+  if (est === 'pagada' || est === 'de_mas') av.push(`Esta factura ya figura como pagada (${formatPlata(pagado(f))}).`);
+  else if (totalAPagar(f) > 0 && nuevo.monto > saldo(f) + 1) av.push(`El pago (${formatPlata(nuevo.monto)}) es mayor a lo que falta pagar (${formatPlata(saldo(f))}).`);
+  facturas.forEach(o => (o.pagos ?? []).filter(p => !sinDetalle(p)).forEach(p => {
+    if (mismoProveedor(o, f) && Math.abs(p.monto - nuevo.monto) < 1 && dias(p.fecha, nuevo.fecha) <= 15)
+      av.push(`Ya hay un pago de ${formatPlata(p.monto)} a ${o.proveedor} el ${fecha(p.fecha)} (factura ${o.numero || 'sin número'}, ${p.medio}${p.cuenta ? ' · ' + p.cuenta : ''}).`);
+  }));
+  return av;
+}
 
 const inputCls = 'bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-sm font-bold outline-none focus:border-blue-500';
 
@@ -80,6 +131,9 @@ export default function TabRegistro() {
   const [stockNombres, setStockNombres] = useState<string[]>([]);
   const { precios, guardar } = usePrecios();
   const [aviso, setAviso] = useState('');
+  const [soloImpagas, setSoloImpagas] = useState(false);
+  type FormPago = { fid: string; monto: number | null; fecha: string; medio: Pago['medio']; cuenta: string; por: string; nota: string };
+  const [formPago, setFormPago] = useState<FormPago | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -122,11 +176,39 @@ export default function TabRegistro() {
   const agregarItem = (id: string) =>
     persistir(facturas.map(f => f.id === id ? { ...f, items: [...f.items, { desc: '', insumo: '', cant: 1, precio: null, cont: 1, uc: 'kg' as const }] } : f));
   const nuevaFactura = () => {
-    const f: Factura = { id: nuevoId(), proveedor: '', numero: '', fecha: new Date().toLocaleDateString('en-CA'), items: [] };
+    const f: Factura = { id: nuevoId(), proveedor: '', numero: '', fecha: hoy(), items: [], pagos: [] };
     persistir([f, ...facturas]); setAbierta(f.id); setVista('facturas');
   };
   const borrarFactura = (f: Factura) => {
     if (window.confirm(`¿Borrar la factura ${f.numero || ''} de ${f.proveedor || 'sin proveedor'}?`)) persistir(facturas.filter(x => x.id !== f.id));
+  };
+  const recordar = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sin localStorage */ } };
+  const recordado = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+  const abrirFormPago = (f: Factura) => setFormPago({
+    fid: f.id, monto: saldo(f) || null, fecha: hoy(), medio: (recordado('registro_pago_medio') as Pago['medio']) || 'transferencia',
+    cuenta: recordado('registro_pago_cuenta'), por: recordado('registro_pago_por'), nota: '',
+  });
+  const guardarPago = (f: Factura, x: FormPago) => {
+    if (!x.monto || x.monto <= 0) { window.alert('Poné cuánto se pagó.'); return; }
+    const nuevo: Pago = { id: `p${Date.now().toString(36)}`, fecha: x.fecha, monto: x.monto, medio: x.medio, cuenta: x.cuenta.trim(), por: x.por.trim(), nota: x.nota.trim() || undefined };
+    const av = avisosPago(facturas, f, nuevo);
+    if (av.length && !window.confirm(`⚠ Ojo, puede ser un pago doble:\n\n• ${av.join('\n• ')}\n\n¿Registrar el pago igual?`)) return;
+    recordar('registro_pago_medio', x.medio); recordar('registro_pago_cuenta', nuevo.cuenta); recordar('registro_pago_por', nuevo.por);
+    editarFactura(f.id, { pagos: [...(f.pagos ?? []), nuevo] });
+    setFormPago(null); setAviso(`Pago de ${formatPlata(nuevo.monto)} registrado`); setTimeout(() => setAviso(''), 3500);
+  };
+  const quitarPago = (f: Factura, p: Pago) => {
+    if (window.confirm(`¿Borrar el pago de ${formatPlata(p.monto)} del ${fecha(p.fecha)}?`)) editarFactura(f.id, { pagos: (f.pagos ?? []).filter(x => x.id !== p.id) });
+  };
+  const marcarPagadaSinDetalle = (f: Factura) => {
+    if (!window.confirm('¿Marcar como ya pagada, sin cargar los datos del pago?')) return;
+    editarFactura(f.id, { pagos: [{ id: `p${Date.now().toString(36)}`, fecha: f.fecha, monto: totalAPagar(f), medio: 'otro', cuenta: '', por: '', nota: 'Marcada como pagada, sin detalle' }] });
+  };
+  const marcarSinPagar = (f: Factura) => editarFactura(f.id, { pagos: [] });
+  const marcarTodasPagadas = () => {
+    const viejas = facturas.filter(f => !f.pagos);
+    if (!window.confirm(`¿Marcar las ${viejas.length} facturas sin registrar como ya pagadas? Después podés corregir cualquiera.`)) return;
+    persistir(facturas.map(f => f.pagos ? f : { ...f, pagos: [{ id: `p${f.id}`, fecha: f.fecha, monto: totalAPagar(f), medio: 'otro' as const, cuenta: '', por: '', nota: 'Marcada como pagada, sin detalle' }] }));
   };
   const restaurar = () => {
     if (window.confirm('Esto borra TODO lo que corregiste y vuelve a los datos leídos de las fotos. ¿Seguro?')) { persistir(FACTURAS_SEED); setAviso('Datos originales restaurados'); }
@@ -143,9 +225,10 @@ export default function TabRegistro() {
     const t = norm(q);
     return [...facturas]
       .filter(f => !soloDudas || f.items.some(duda))
+      .filter(f => !soloImpagas || ['pendiente', 'parcial'].includes(estadoPago(f)))
       .filter(f => !t || norm(`${f.proveedor} ${f.numero} ${f.items.map(i => `${i.desc} ${i.insumo}`).join(' ')}`).includes(t))
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
-  }, [facturas, q, soloDudas]);
+  }, [facturas, q, soloDudas, soloImpagas]);
 
   // Vista por insumo: la última compra de cada uno y la anterior, para ver cuánto cambió
   const porInsumo = useMemo(() => {
@@ -164,6 +247,17 @@ export default function TabRegistro() {
       .sort((a, b) => a.insumo.localeCompare(b.insumo));
   }, [facturas, q]);
 
+  const cuentas = useMemo(() => [...new Set(facturas.flatMap(f => (f.pagos ?? []).map(p => p.cuenta)).filter(Boolean))].sort(), [facturas]);
+  const personas = useMemo(() => [...new Set(facturas.flatMap(f => (f.pagos ?? []).map(p => p.por)).filter(Boolean))].sort(), [facturas]);
+  const dobles = useMemo(() => pagosDobles(facturas), [facturas]);
+  const impagas = useMemo(() => facturas.filter(f => ['pendiente', 'parcial'].includes(estadoPago(f))), [facturas]);
+  const sinRegistrar = facturas.filter(f => !f.pagos).length;
+  const deudaPorProveedor = useMemo(() => {
+    const m = new Map<string, { proveedor: string; total: number; facturas: Factura[] }>();
+    impagas.forEach(f => { const k = norm(f.proveedor) || 'sin proveedor'; const e = m.get(k) ?? { proveedor: f.proveedor || 'Sin proveedor', total: 0, facturas: [] }; e.total += saldo(f); e.facturas.push(f); m.set(k, e); });
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }, [impagas]);
+  const pagosLista = useMemo(() => facturas.flatMap(f => (f.pagos ?? []).filter(p => p.medio !== 'otro' || p.cuenta || p.por).map(p => ({ f, p }))).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha)), [facturas]);
   const nDudas = facturas.reduce((s, f) => s + f.items.filter(duda).length, 0);
 
   if (!listo) return <p className="text-slate-500 font-bold py-16 text-center">Cargando…</p>;
@@ -188,7 +282,7 @@ export default function TabRegistro() {
 
       <div className="flex flex-wrap items-center gap-3">
         <HopeSwitch fit name="registro-vista" value={vista} onChange={setVista}
-          options={[{ id: 'facturas', label: <span>🧾 Facturas</span> }, { id: 'insumos', label: <span>💲 Por insumo</span> }]} />
+          options={[{ id: 'facturas', label: <span>🧾 Facturas</span> }, { id: 'pagos', label: <span>💸 Pagos{impagas.length ? ` (${impagas.length})` : ''}</span> }, { id: 'insumos', label: <span>💲 Por insumo</span> }]} />
         <div className="relative flex-1 min-w-[200px]">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar proveedor, número o insumo"
@@ -200,10 +294,18 @@ export default function TabRegistro() {
             <AlertTriangle size={14} /> Solo con dudas
           </button>
         )}
+        {vista === 'facturas' && (
+          <button onClick={() => setSoloImpagas(v => !v)}
+            className={`px-3 py-2.5 text-xs font-black rounded-xl border flex items-center gap-1.5 ${soloImpagas ? 'bg-red-500/20 border-red-500 text-red-300' : 'border-slate-700 text-slate-400'}`}>
+            <Banknote size={14} /> Por pagar
+          </button>
+        )}
       </div>
 
       {aviso && <p className="text-sm font-bold text-emerald-400">✓ {aviso}</p>}
 
+      <datalist id="pagos-cuentas">{cuentas.map(n => <option key={n} value={n} />)}</datalist>
+      <datalist id="pagos-personas">{personas.map(n => <option key={n} value={n} />)}</datalist>
       <datalist id="insumos-stock">{stockNombres.map(n => <option key={n} value={n} />)}</datalist>
 
       {/* ───────── FACTURAS ───────── */}
@@ -222,7 +324,8 @@ export default function TabRegistro() {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     {nd > 0 && <span className="text-[11px] font-black text-amber-400 bg-amber-500/10 rounded-full px-2 py-0.5">{nd} por revisar</span>}
-                    <span className="font-black text-white">{totalFactura(f) ? formatPlata(totalFactura(f)) : '—'}</span>
+                    <span className={`text-[11px] font-black rounded-full px-2 py-0.5 ${ESTADO[estadoPago(f)].cls}`}>{ESTADO[estadoPago(f)].texto}{estadoPago(f) === 'parcial' ? ` · falta ${formatPlata(saldo(f))}` : ''}</span>
+                    <span className="font-black text-white">{totalAPagar(f) ? formatPlata(totalAPagar(f)) : '—'}</span>
                     {abre ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
                   </div>
                 </button>
@@ -236,6 +339,71 @@ export default function TabRegistro() {
                         <Texto valor={f.numero} onCommit={v => editarFactura(f.id, { numero: v })} className="w-full" /></label>
                       <label className="block"><span className="text-[10px] text-slate-500 uppercase font-bold mb-1 block">Fecha</span>
                         <input type="date" value={f.fecha} onChange={e => e.target.value && editarFactura(f.id, { fecha: e.target.value })} className={`${inputCls} w-full`} /></label>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-700 bg-slate-950/40 p-3 space-y-3">
+                      <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                          <label className="block"><span className={rotulo}>Total a pagar ($)<Ayuda>Lo que dice la factura que hay que pagar (con IVA y percepciones). Si lo dejás vacío se usa la suma de los renglones: {formatPlata(totalFactura(f))}.</Ayuda></span>
+                            <PrecioInput ancho="w-32" valor={f.total ?? null} placeholder={totalFactura(f) ? formatNumero(totalFactura(f), 0) : '0'} onCommit={v => editarFactura(f.id, { total: v ?? undefined })} /></label>
+                          <label className="block"><span className={rotulo}>Vence</span>
+                            <input type="date" value={f.vence ?? ''} onChange={e => editarFactura(f.id, { vence: e.target.value || undefined })} className={inputCls} /></label>
+                        </div>
+                        <div className="text-right">
+                          <span className={`text-[11px] font-black rounded-full px-2 py-0.5 ${ESTADO[estadoPago(f)].cls}`}>{ESTADO[estadoPago(f)].texto}</span>
+                          <p className="text-xs text-slate-400 mt-1">Pagado {formatPlata(pagado(f))}{f.pagos ? ` · falta ${formatPlata(saldo(f))}` : ''}</p>
+                        </div>
+                      </div>
+
+                      {!f.pagos && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs text-slate-400 mr-auto">Todavía no se registró si esta factura se pagó.</p>
+                          <button onClick={() => marcarPagadaSinDetalle(f)} className="px-3 py-1.5 text-xs font-black rounded-lg bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30">Ya está pagada</button>
+                          <button onClick={() => marcarSinPagar(f)} className="px-3 py-1.5 text-xs font-black rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25">Falta pagarla</button>
+                        </div>
+                      )}
+
+                      {(f.pagos ?? []).map(pg => (
+                        <div key={pg.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-2 text-xs ${dobles.has(pg.id) ? 'bg-red-500/10 border border-red-500/40' : 'bg-slate-900'}`}>
+                          <span className="font-black text-white">{formatPlata(pg.monto)}</span>
+                          <span className="text-slate-400">{fecha(pg.fecha)}</span>
+                          <span className="text-slate-300 capitalize">{pg.medio}</span>
+                          {pg.cuenta && <span className="text-slate-400">{pg.cuenta}</span>}
+                          {pg.por && <span className="text-slate-400">pagó {pg.por}</span>}
+                          {pg.nota && <span className="text-slate-500">{pg.nota}</span>}
+                          {dobles.has(pg.id) && <span className="font-black text-red-400">⚠ posible pago doble</span>}
+                          <button onClick={() => quitarPago(f, pg)} aria-label="Borrar pago" className="ml-auto text-slate-500 hover:text-red-400"><Trash2 size={14} /></button>
+                        </div>
+                      ))}
+
+                      {formPago?.fid === f.id ? (
+                        <div className="rounded-lg border border-blue-500/40 p-3 space-y-3">
+                          <div className="flex flex-wrap items-end gap-3">
+                            <label className="block"><span className={rotulo}>Monto pagado ($)</span>
+                              <PrecioInput ancho="w-32" valor={formPago.monto} onCommit={v => setFormPago({ ...formPago, monto: v })} /></label>
+                            <label className="block"><span className={rotulo}>Fecha del pago</span>
+                              <input type="date" value={formPago.fecha} onChange={e => e.target.value && setFormPago({ ...formPago, fecha: e.target.value })} className={inputCls} /></label>
+                            <label className="block"><span className={rotulo}>Cómo se pagó</span>
+                              <select value={formPago.medio} onChange={e => setFormPago({ ...formPago, medio: e.target.value as Pago['medio'] })} className={`${inputCls} capitalize`}>
+                                {MEDIOS.map(m => <option key={m} value={m}>{m}</option>)}
+                              </select></label>
+                            <label className="block"><span className={rotulo}>Cuenta o tarjeta<Ayuda>De dónde salió la plata. Ej: "Galicia cuenta corriente", "Visa de Julián", "Caja". Queda guardado para elegirlo la próxima vez.</Ayuda></span>
+                              <input list="pagos-cuentas" value={formPago.cuenta} onChange={e => setFormPago({ ...formPago, cuenta: e.target.value })} className={`${inputCls} w-48`} placeholder="Ej: Galicia" /></label>
+                            <label className="block"><span className={rotulo}>Quién pagó</span>
+                              <input list="pagos-personas" value={formPago.por} onChange={e => setFormPago({ ...formPago, por: e.target.value })} className={`${inputCls} w-36`} placeholder="Ej: Erika" /></label>
+                          </div>
+                          <Texto valor={formPago.nota} placeholder="Nota (opcional): nº de operación, a qué cuenta del proveedor…" onCommit={v => setFormPago({ ...formPago, nota: v })} className="w-full text-xs" />
+                          <div className="flex gap-2">
+                            <button onClick={() => guardarPago(f, formPago)} className="px-4 py-2 text-sm font-black bg-blue-600 hover:bg-blue-500 text-white rounded-xl">Guardar pago</button>
+                            <button onClick={() => setFormPago(null)} className="px-4 py-2 text-sm font-bold text-slate-400 border border-slate-700 rounded-xl">Cancelar</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          <button onClick={() => abrirFormPago(f)} className="text-sm font-black text-blue-400 hover:text-blue-300 flex items-center gap-1.5"><Plus size={15} /> Registrar pago</button>
+                          {f.pagos && f.pagos.length === 0 && <span className="text-xs text-amber-400 font-bold self-center">Falta pagar {formatPlata(totalAPagar(f))}</span>}
+                        </div>
+                      )}
                     </div>
 
                     {f.items.map((i, idx) => {
@@ -308,6 +476,84 @@ export default function TabRegistro() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* ───────── PAGOS ───────── */}
+      {vista === 'pagos' && (
+        <div className="space-y-5">
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+              <p className="text-[10px] text-slate-500 uppercase font-bold">Falta pagar</p>
+              <p className="text-2xl font-black text-white">{formatPlata(impagas.reduce((s, f) => s + saldo(f), 0))}</p>
+              <p className="text-xs text-slate-500">{impagas.length} factura{impagas.length === 1 ? '' : 's'}</p>
+            </div>
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+              <p className="text-[10px] text-slate-500 uppercase font-bold">Pagado en los últimos 30 días</p>
+              <p className="text-2xl font-black text-white">{formatPlata(facturas.flatMap(f => f.pagos ?? []).filter(p => !sinDetalle(p) && dias(p.fecha, hoy()) <= 30).reduce((s, p) => s + p.monto, 0))}</p>
+            </div>
+            <div className={`border rounded-2xl p-4 ${dobles.size ? 'bg-red-500/10 border-red-500/40' : 'bg-slate-900 border-slate-800'}`}>
+              <p className="text-[10px] text-slate-500 uppercase font-bold">Posibles pagos dobles</p>
+              <p className={`text-2xl font-black ${dobles.size ? 'text-red-400' : 'text-white'}`}>{dobles.size ? dobles.size / 2 : 0}</p>
+              <p className="text-xs text-slate-500">mismo proveedor y monto, a menos de 15 días</p>
+            </div>
+          </div>
+
+          {sinRegistrar > 0 && (
+            <div className="rounded-2xl border border-slate-700 bg-slate-900 p-4 flex flex-wrap items-center gap-3">
+              <p className="text-sm text-slate-300 mr-auto"><b className="text-white">{sinRegistrar} facturas</b> son de antes del control de pagos y no dicen si se pagaron. Abrí cada una y marcala, o si ya están todas pagadas:</p>
+              <button onClick={marcarTodasPagadas} className="px-3 py-2 text-xs font-black rounded-xl bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30">Marcar todas como pagadas</button>
+            </div>
+          )}
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <p className="px-5 py-3 text-xs uppercase font-bold text-slate-500 bg-slate-800/50">Lo que falta pagar, por proveedor</p>
+            {deudaPorProveedor.length === 0 ? <p className="px-5 py-8 text-center text-slate-500 font-bold">No hay facturas por pagar 🎉</p> : (
+              <div className="divide-y divide-slate-800">
+                {deudaPorProveedor.map(d => (
+                  <div key={d.proveedor} className="px-5 py-3">
+                    <div className="flex justify-between gap-3"><p className="font-black text-white">{d.proveedor}</p><p className="font-black text-white">{formatPlata(d.total)}</p></div>
+                    {d.facturas.sort((a, b) => a.fecha.localeCompare(b.fecha)).map(f => {
+                      const vencida = !!f.vence && f.vence < hoy();
+                      return (
+                        <button key={f.id} onClick={() => { setVista('facturas'); setAbierta(f.id); }} className="w-full flex justify-between gap-3 text-xs text-slate-400 hover:text-white py-0.5 text-left">
+                          <span>{fecha(f.fecha)} · {f.numero || 'sin número'}{f.vence ? ` · vence ${fecha(f.vence)}` : ''}{vencida && <b className="text-red-400"> · VENCIDA</b>}</span>
+                          <span className="font-bold">{formatPlata(saldo(f))}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <p className="px-5 py-3 text-xs uppercase font-bold text-slate-500 bg-slate-800/50">Pagos registrados</p>
+            {pagosLista.length === 0 ? <p className="px-5 py-8 text-center text-slate-500 font-bold">Todavía no hay pagos registrados</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-slate-500 text-xs uppercase"><tr>
+                    <th className="px-5 py-2 text-left">Fecha</th><th className="px-3 py-2 text-left">Proveedor</th><th className="px-3 py-2 text-left">Factura</th>
+                    <th className="px-3 py-2 text-right">Monto</th><th className="px-3 py-2 text-left">Cómo</th><th className="px-3 py-2 text-left">Cuenta</th><th className="px-5 py-2 text-left">Pagó</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {pagosLista.map(({ f, p }) => (
+                      <tr key={p.id} onClick={() => { setVista('facturas'); setAbierta(f.id); }} className={`cursor-pointer hover:bg-slate-800/30 ${dobles.has(p.id) ? 'bg-red-500/10' : ''}`}>
+                        <td className="px-5 py-2 text-slate-300 whitespace-nowrap">{fecha(p.fecha)}</td>
+                        <td className="px-3 py-2 font-bold text-white">{f.proveedor || '—'}{dobles.has(p.id) && <span className="ml-2 text-[11px] font-black text-red-400">⚠ doble?</span>}</td>
+                        <td className="px-3 py-2 text-slate-400">{f.numero || '—'}</td>
+                        <td className="px-3 py-2 text-right font-black text-white whitespace-nowrap">{formatPlata(p.monto)}</td>
+                        <td className="px-3 py-2 text-slate-400 capitalize">{p.medio}</td>
+                        <td className="px-3 py-2 text-slate-400">{p.cuenta || '—'}</td>
+                        <td className="px-5 py-2 text-slate-400">{p.por || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
