@@ -7,6 +7,9 @@ import {
   CheckCircle2, Trash2, Search, X,
 } from 'lucide-react';
 import { supabase } from '../supabase';
+import type { Factura as FacturaReg } from './facturas/seed';
+import { estadoPago, ESTADO, totalAPagar, saldo } from './TabRegistro';
+import { formatPlata } from './format';
 import type { FacturaData, FacturaItem } from '../api/factura/route';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
@@ -172,11 +175,15 @@ export default function TabFactura() {
   const [loadingHist, setLoadingHist] = useState(true);
   const [expandedId, setExpandedId]   = useState<number|null>(null);
   const [filterProv, setFilterProv]   = useState('');
+  const [registro, setRegistro] = useState<FacturaReg[]>([]);
+  const [openReg, setOpenReg] = useState<string|null>(null);
 
   const fetchFacturas = useCallback(async () => {
     setLoadingHist(true);
     const { data } = await supabase.from('facturas_historial').select('*').order('fecha_carga',{ascending:false}).limit(200);
     setFacturas((data??[]) as FacturaHist[]);
+    const { data: reg } = await supabase.from('facturas_registro').select('id, data');
+    setRegistro(((reg??[]) as {id:string;data:FacturaReg}[]).map(r=>({ ...r.data, id: r.id })));
     setLoadingHist(false);
   }, []);
 
@@ -185,7 +192,7 @@ export default function TabFactura() {
   // Stats
   const thisMonth = new Date().toISOString().slice(0,7);
   const facturasEsteMes   = facturas.filter(f=>f.fecha_carga?.startsWith(thisMonth)).length;
-  const proveedoresUnicos = new Set(facturas.map(f=>f.proveedor).filter(Boolean)).size;
+  const proveedoresUnicos = new Set([...facturas.map(f=>f.proveedor), ...registro.map(r=>r.proveedor)].filter(Boolean)).size;
   const totalItems        = facturas.reduce((s,f)=>s+(f.total_items||0),0);
 
   // Resumen por proveedor
@@ -198,7 +205,20 @@ export default function TabFactura() {
     if(!byProv[p].ultima||f.fecha_carga>byProv[p].ultima) byProv[p].ultima=f.fecha_carga;
   });
   const provList=Object.entries(byProv).sort((a,b)=>b[1].facturas-a[1].facturas);
-  const filtered=filterProv?facturas.filter(f=>(f.proveedor??'').toLowerCase().includes(filterProv.toLowerCase())):facturas;
+  // Facturas del Registro (con totales y pagos): si ya hay una del historial con el mismo proveedor y número se muestra una sola vez
+  const claveNum = (n?: string|null) => (n??'').replace(/\D/g,'').replace(/^0+/,'');
+  const claveProv = (p?: string|null) => normalize(p??'').replace(/\s/g,'').slice(0,4);
+  const regDe = (f: FacturaHist) => { const n = claveNum(f.numero_factura); return n ? registro.find(r => claveNum(r.numero) === n && claveProv(r.proveedor) === claveProv(f.proveedor)) : undefined; };
+  const regUsadas = new Set(facturas.map(f => regDe(f)?.id).filter(Boolean) as string[]);
+  const regSueltas = registro.filter(r => !regUsadas.has(r.id));
+  const coincide = (p?: string|null) => !filterProv || (p??'').toLowerCase().includes(filterProv.toLowerCase());
+  const filtered=facturas.filter(f=>coincide(f.proveedor));
+  const regFiltradas = regSueltas.filter(r=>coincide(r.proveedor) || coincide(r.numero));
+  type FilaH = { tipo:'hist'; fecha:string; h:FacturaHist } | { tipo:'reg'; fecha:string; r:FacturaReg };
+  const filas: FilaH[] = [
+    ...filtered.map(h=>({ tipo:'hist' as const, fecha: h.fecha_factura ?? h.fecha_carga.slice(0,10), h })),
+    ...regFiltradas.map(r=>({ tipo:'reg' as const, fecha: r.fecha, r })),
+  ].sort((a,b)=>b.fecha.localeCompare(a.fecha));
 
   // ── Estado carga inline ───────────────────────────────────────────────────
   const [step, setStep]       = useState<'upload'|'preview'|'done'>('upload');
@@ -609,7 +629,7 @@ export default function TabFactura() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard icon={<FileText size={20} className="text-indigo-400"/>} label="Total facturas" value={facturas.length} sub="desde el inicio" color="bg-indigo-500/15"/>
+        <StatCard icon={<FileText size={20} className="text-indigo-400"/>} label="Total facturas" value={facturas.length+regSueltas.length} sub="stock + Registro" color="bg-indigo-500/15"/>
         <StatCard icon={<CalendarDays size={20} className="text-blue-400"/>} label="Este mes" value={facturasEsteMes} sub={new Date().toLocaleString('es-AR',{month:'long',year:'numeric'})} color="bg-blue-500/15"/>
         <StatCard icon={<Building2 size={20} className="text-green-400"/>} label="Proveedores" value={proveedoresUnicos} sub="distintos registrados" color="bg-green-500/15"/>
         <StatCard icon={<ShoppingCart size={20} className="text-amber-400"/>} label="Items cargados" value={totalItems} sub="productos ingresados al stock" color="bg-amber-500/15"/>
@@ -648,7 +668,7 @@ export default function TabFactura() {
           <div className="flex items-center justify-center py-16 gap-2 text-slate-500">
             <Loader2 size={20} className="animate-spin"/> Cargando facturas...
           </div>
-        ) : filtered.length===0 ? (
+        ) : filas.length===0 ? (
           <div className="text-center py-16 text-slate-600">
             <p className="text-4xl mb-3">📋</p>
             <p className="font-bold text-lg">Sin facturas todavía</p>
@@ -658,7 +678,56 @@ export default function TabFactura() {
           </div>
         ) : (
           <div className="divide-y divide-slate-800">
-            {filtered.map(f=>{
+            {filas.map(fila=>{
+              if (fila.tipo==='reg') {
+                const r=fila.r; const est=estadoPago(r); const abierta=openReg===r.id; const [yy,mm,dd]=r.fecha.split('-');
+                return (
+                  <div key={'reg'+r.id}>
+                    <button onClick={()=>setOpenReg(abierta?null:r.id)} className="w-full px-6 py-4 flex items-center gap-4 hover:bg-slate-800/40 transition-colors text-left">
+                      <div className="shrink-0 w-16 text-center">
+                        <p className="text-xs text-slate-500 font-bold">{dd}/{mm}</p>
+                        <p className="text-[10px] text-slate-600">{yy}</p>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-black text-white text-sm truncate">{r.proveedor||'Sin proveedor'}</p>
+                        <p className="text-slate-500 text-xs mt-0.5 font-mono">{r.numero||'—'}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-black text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 rounded-lg">Registro</span>
+                        <span className={`text-xs font-black px-2 py-0.5 rounded-lg ${ESTADO[est].cls}`}>{ESTADO[est].texto}</span>
+                      </div>
+                      <div className="hidden md:block text-right shrink-0 w-32">
+                        <p className="text-sm font-black text-white">{formatPlata(totalAPagar(r))}</p>
+                        {saldo(r)>0 && r.pagos && <p className="text-[10px] text-amber-400 mt-0.5">debe {formatPlata(saldo(r))}</p>}
+                      </div>
+                      {abierta?<ChevronUp size={15} className="text-slate-500 shrink-0"/>:<ChevronDown size={15} className="text-slate-500 shrink-0"/>}
+                    </button>
+                    {abierta && (
+                      <div className="px-6 pb-4 bg-slate-800/20 space-y-3">
+                        {r.items.length>0 ? (
+                          <div className="rounded-xl overflow-hidden border border-slate-700">
+                            <table className="w-full text-xs">
+                              <thead><tr className="bg-slate-800 text-slate-500 uppercase font-bold text-[10px]"><th className="px-4 py-2 text-left">Renglón</th><th className="px-3 py-2 text-center">Cantidad</th><th className="px-3 py-2 text-right">Precio</th></tr></thead>
+                              <tbody className="divide-y divide-slate-800">
+                                {r.items.map((i,k)=>(
+                                  <tr key={k}><td className="px-4 py-2.5 text-slate-300">{i.desc}</td><td className="px-3 py-2.5 text-center text-slate-400 font-black">{i.cant}</td><td className="px-3 py-2.5 text-right text-slate-300">{i.precio!==null?formatPlata(i.precio):'—'}</td></tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : <p className="text-xs text-slate-500">Sin renglones cargados todavía (solo el total).</p>}
+                        {(r.pagos??[]).length>0 && (
+                          <div className="text-xs text-slate-400 space-y-1">
+                            {(r.pagos??[]).map(pg=>(<p key={pg.id}>💸 {pg.fecha.split('-').reverse().join('/')} · {formatPlata(pg.monto)}{pg.cuenta?` · ${pg.cuenta}`:''}{pg.nota?` · ${pg.nota}`:''}</p>))}
+                          </div>
+                        )}
+                        <p className="text-[10px] text-slate-600">Cargada en Registro de facturas. Para registrar pagos o pasar precios a Costos, abrila desde Registro.</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              const f=fila.h; const rg=regDe(f);
               const isOpen=expandedId===f.id;
               const vinculados=(f.items??[]).filter(i=>i.stockMatch).length;
               return (
@@ -678,6 +747,7 @@ export default function TabFactura() {
                       <p className="text-slate-500 text-xs mt-0.5 font-mono">{f.numero_factura??'—'}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {rg && <span className={`text-xs font-black px-2 py-0.5 rounded-lg ${ESTADO[estadoPago(rg)].cls}`}>{ESTADO[estadoPago(rg)].texto} · {formatPlata(totalAPagar(rg))}</span>}
                       <span className="text-xs font-black text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded-lg">{f.total_items} items</span>
                       <span className={`text-xs font-black px-2 py-0.5 rounded-lg border
                         ${vinculados===f.total_items?'text-green-400 bg-green-500/10 border-green-500/20'

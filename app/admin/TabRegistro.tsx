@@ -29,11 +29,11 @@ const hoy = () => new Date().toLocaleDateString('en-CA');
 
 // ── Pagos ──
 // Sin lista de pagos = "sin registrar" (facturas de antes del control de pagos): no se las trata como deuda.
-const totalAPagar = (f: Factura) => f.total ?? totalFactura(f);
-const pagado = (f: Factura) => (f.pagos ?? []).reduce((s, p) => s + p.monto, 0);
-const saldo = (f: Factura) => Math.max(0, totalAPagar(f) - pagado(f));
+export const totalAPagar = (f: Factura) => f.total ?? totalFactura(f);
+export const pagado = (f: Factura) => (f.pagos ?? []).reduce((s, p) => s + p.monto, 0);
+export const saldo = (f: Factura) => Math.max(0, totalAPagar(f) - pagado(f));
 type EstadoPago = 'sin_registrar' | 'pendiente' | 'parcial' | 'pagada' | 'de_mas';
-const estadoPago = (f: Factura): EstadoPago => {
+export const estadoPago = (f: Factura): EstadoPago => {
   if (!f.pagos) return 'sin_registrar';
   const t = totalAPagar(f), p = pagado(f);
   if (p <= 0) return 'pendiente';
@@ -41,7 +41,7 @@ const estadoPago = (f: Factura): EstadoPago => {
   if (t > 0 && p < t - 1) return 'parcial';
   return 'pagada';
 };
-const ESTADO: Record<EstadoPago, { texto: string; cls: string }> = {
+export const ESTADO: Record<EstadoPago, { texto: string; cls: string }> = {
   sin_registrar: { texto: 'Pago sin registrar', cls: 'text-slate-400 bg-slate-500/10' },
   pendiente: { texto: 'Por pagar', cls: 'text-amber-400 bg-amber-500/15' },
   parcial: { texto: 'Pago parcial', cls: 'text-amber-400 bg-amber-500/15' },
