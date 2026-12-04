@@ -120,7 +120,7 @@ function resumen(i: ItemFactura): { ok: boolean; texto: string } {
   return { ok: true, texto: `Entendí: compraste ${comprado}, a ${formatPlata(i.precio / i.cont)} el ${i.uc}. Total de la factura: ${formatPlata(i.cant * i.precio)}.` };
 }
 
-export default function TabRegistro() {
+export default function TabRegistro({ onIA }: { onIA?: () => void } = {}) {
   const [facturas, setFacturas] = useState<Factura[]>([]);
   const [listo, setListo] = useState(false);
   const [modo, setModo] = useState<'cargando' | 'nube' | 'local'>('cargando');
@@ -132,6 +132,8 @@ export default function TabRegistro() {
   const { precios, guardar } = usePrecios();
   const [aviso, setAviso] = useState('');
   const [soloImpagas, setSoloImpagas] = useState(false);
+  const [soloPagadas, setSoloPagadas] = useState(false);
+  const [prov, setProv] = useState('');
   type FormPago = { fid: string; monto: number | null; fecha: string; medio: Pago['medio']; cuenta: string; por: string; nota: string };
   const [formPago, setFormPago] = useState<FormPago | null>(null);
 
@@ -226,9 +228,16 @@ export default function TabRegistro() {
     return [...facturas]
       .filter(f => !soloDudas || f.items.some(duda))
       .filter(f => !soloImpagas || ['pendiente', 'parcial'].includes(estadoPago(f)))
+      .filter(f => !soloPagadas || estadoPago(f) === 'pagada')
+      .filter(f => !prov || norm(f.proveedor) === prov)
       .filter(f => !t || norm(`${f.proveedor} ${f.numero} ${f.items.map(i => `${i.desc} ${i.insumo}`).join(' ')}`).includes(t))
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
-  }, [facturas, q, soloDudas, soloImpagas]);
+  }, [facturas, q, soloDudas, soloImpagas, soloPagadas, prov]);
+  const proveedoresChips = useMemo(() => {
+    const m = new Map<string, { nombre: string; n: number }>();
+    facturas.forEach(f => { const k = norm(f.proveedor); if (!k) return; const e = m.get(k) ?? { nombre: f.proveedor, n: 0 }; e.n++; m.set(k, e); });
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n || a[1].nombre.localeCompare(b[1].nombre));
+  }, [facturas]);
 
   // Vista por insumo: la última compra de cada uno y la anterior, para ver cuánto cambió
   const porInsumo = useMemo(() => {
@@ -268,13 +277,14 @@ export default function TabRegistro() {
         <div className="flex items-center gap-3">
           <ReceiptText className="text-blue-400" size={22} />
           <div>
-            <h2 className="text-xl font-black text-white flex items-center">Registro de facturas
+            <h2 className="text-xl font-black text-white flex items-center">Facturas
               <Ayuda ancho="w-80"><b>¿Cómo cargo una factura nueva?</b><br />1. Tocá <b>+ Factura</b> y completá proveedor, número y fecha.<br />2. Abrí la factura y tocá <b>Agregar renglón</b> por cada producto.<br />3. Completá insumo, cantidad, precio y cuánto trae cada una (tocá el <b>?</b> de cada campo si dudás).<br />4. Mirá la línea gris: dice lo que entendió el sistema. Si está en amarillo, falta algo.<br />5. Si el precio está bien, tocá <b>Pasar a Costos</b>.<br />Los cambios se guardan solos.</Ayuda>
             </h2>
             <p className="text-xs text-slate-500">{facturas.length} facturas · {nDudas} renglones para revisar · {modo === 'nube' ? 'guardado en la base · lo ve todo el equipo' : 'solo en este navegador (falta correr el SQL)'}</p>
           </div>
         </div>
         <div className="flex gap-2">
+          {onIA && <button onClick={onIA} className="px-3 py-2 text-xs font-black text-indigo-300 hover:text-white border border-indigo-500/40 rounded-xl flex items-center gap-1.5">📷 Cargar con IA / ingresos a stock</button>}
           <button onClick={restaurar} className="px-3 py-2 text-xs font-bold text-slate-400 hover:text-white border border-slate-700 rounded-xl flex items-center gap-1.5"><RotateCcw size={14} /> Datos originales</button>
           <button onClick={nuevaFactura} className="px-4 py-2 text-sm font-black bg-blue-600 hover:bg-blue-500 text-white rounded-xl flex items-center gap-1.5"><Plus size={16} /> Factura</button>
         </div>
@@ -300,7 +310,22 @@ export default function TabRegistro() {
             <Banknote size={14} /> Por pagar
           </button>
         )}
+        {vista === 'facturas' && (
+          <button onClick={() => setSoloPagadas(v => !v)}
+            className={`px-3 py-2.5 text-xs font-black rounded-xl border flex items-center gap-1.5 ${soloPagadas ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'border-slate-700 text-slate-400'}`}>
+            <Check size={14} /> Pagadas
+          </button>
+        )}
       </div>
+
+      {vista === 'facturas' && proveedoresChips.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+          <button onClick={() => setProv('')} className={`px-3 py-1.5 text-xs font-black rounded-full border ${!prov ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>Todos los proveedores</button>
+          {proveedoresChips.map(([k, e]) => (
+            <button key={k} onClick={() => setProv(prov === k ? '' : k)} className={`px-3 py-1.5 text-xs font-bold rounded-full border ${prov === k ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>{e.nombre} <span className="opacity-60">{e.n}</span></button>
+          ))}
+        </div>
+      )}
 
       {aviso && <p className="text-sm font-bold text-emerald-400">✓ {aviso}</p>}
 

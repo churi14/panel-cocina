@@ -18,12 +18,11 @@ import TabStock       from './TabStock';
 import TabVentas      from './TabVentas';
 import TabCostos      from './TabCostos';
 import TabCompras     from './TabCompras';
-import TabRegistro    from './TabRegistro';
 import TabEquipo      from './TabEquipo';
 import TabTareas      from './TabTareas';
 import TabAuditoria   from './TabAuditoria';
 import TabFichador      from './TabFichador';
-import TabFactura       from './TabFactura';
+import TabFacturas      from './TabFacturas';
 import TabDesperdicios    from './TabDesperdicios';
 import TabProcedimientos  from './TabProcedimientos';
 import ExportModal        from './ExportModal';
@@ -199,7 +198,6 @@ export default function AdminDashboard({ onLock, onIrACocina }: { onLock: () => 
       { id: 'stock',      label: 'Stock',       icon: <Package size={18} /> },
       { id: 'compras',    label: 'Compras',     icon: <Truck size={18} /> },
       { id: 'factura',    label: 'Facturas',    icon: <FileText size={18} /> },
-      { id: 'registro',   label: 'Registro',    icon: <ReceiptText size={18} /> },
       { id: 'ventas',     label: 'Ventas',      icon: <TrendingUp size={18} /> },
       { id: 'costos',     label: 'Costos',      icon: <Calculator size={18} /> },
     ] },
@@ -351,12 +349,12 @@ export default function AdminDashboard({ onLock, onIrACocina }: { onLock: () => 
         {activeTab === 'ventas'     && <TabVentas />}
         {activeTab === 'costos'     && <TabCostos />}
         {activeTab === 'compras'    && <TabCompras />}
-        {activeTab === 'registro'   && <TabRegistro />}
+        {activeTab === 'registro'   && <TabFacturas />}
         {activeTab === 'equipo'     && <TabEquipo />}
         {activeTab === 'tareas'     && <TabTareas />}
         {activeTab === 'auditoria'  && <TabAuditoria />}
         {activeTab === 'fichador'      && <TabFichador />}
-        {activeTab === 'factura'       && <TabFactura />}
+        {activeTab === 'factura'       && <TabFacturas />}
         {activeTab === 'desperdicios'   && <TabDesperdicios />}
         {activeTab === 'procedimientos' && <TabProcedimientos />}
       </main>
