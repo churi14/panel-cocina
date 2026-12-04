@@ -134,6 +134,7 @@ export default function TabRegistro({ onIA }: { onIA?: () => void } = {}) {
   const [soloImpagas, setSoloImpagas] = useState(false);
   const [soloPagadas, setSoloPagadas] = useState(false);
   const [prov, setProv] = useState('');
+  const [todas, setTodas] = useState(false);
   type FormPago = { fid: string; monto: number | null; fecha: string; medio: Pago['medio']; cuenta: string; por: string; nota: string };
   const [formPago, setFormPago] = useState<FormPago | null>(null);
 
@@ -269,6 +270,9 @@ export default function TabRegistro({ onIA }: { onIA?: () => void } = {}) {
   const pagosLista = useMemo(() => facturas.flatMap(f => (f.pagos ?? []).filter(p => p.medio !== 'otro' || p.cuenta || p.por).map(p => ({ f, p }))).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha)), [facturas]);
   const nDudas = facturas.reduce((s, f) => s + f.items.filter(duda).length, 0);
 
+  const enInicio = !prov && !soloImpagas && !soloPagadas && !soloDudas && !todas && !q.trim();
+  const volverInicio = () => { setProv(''); setSoloImpagas(false); setSoloPagadas(false); setSoloDudas(false); setTodas(false); setQ(''); };
+
   if (!listo) return <p className="text-slate-500 font-bold py-16 text-center">Cargando…</p>;
 
   return (
@@ -298,32 +302,45 @@ export default function TabRegistro({ onIA }: { onIA?: () => void } = {}) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar proveedor, número o insumo"
             className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-700 bg-slate-800 text-white outline-none focus:border-blue-500" />
         </div>
-        {vista === 'facturas' && (
-          <button onClick={() => setSoloDudas(v => !v)}
-            className={`px-3 py-2.5 text-xs font-black rounded-xl border flex items-center gap-1.5 ${soloDudas ? 'bg-amber-500/20 border-amber-500 text-amber-400' : 'border-slate-700 text-slate-400'}`}>
-            <AlertTriangle size={14} /> Solo con dudas
-          </button>
-        )}
-        {vista === 'facturas' && (
-          <button onClick={() => setSoloImpagas(v => !v)}
-            className={`px-3 py-2.5 text-xs font-black rounded-xl border flex items-center gap-1.5 ${soloImpagas ? 'bg-red-500/20 border-red-500 text-red-300' : 'border-slate-700 text-slate-400'}`}>
-            <Banknote size={14} /> Por pagar
-          </button>
-        )}
-        {vista === 'facturas' && (
-          <button onClick={() => setSoloPagadas(v => !v)}
-            className={`px-3 py-2.5 text-xs font-black rounded-xl border flex items-center gap-1.5 ${soloPagadas ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'border-slate-700 text-slate-400'}`}>
-            <Check size={14} /> Pagadas
-          </button>
-        )}
       </div>
 
-      {vista === 'facturas' && proveedoresChips.length > 1 && (
-        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-          <button onClick={() => setProv('')} className={`px-3 py-1.5 text-xs font-black rounded-full border ${!prov ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>Todos los proveedores</button>
-          {proveedoresChips.map(([k, e]) => (
-            <button key={k} onClick={() => setProv(prov === k ? '' : k)} className={`px-3 py-1.5 text-xs font-bold rounded-full border ${prov === k ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>{e.nombre} <span className="opacity-60">{e.n}</span></button>
-          ))}
+      {vista === 'facturas' && enInicio && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              { t: 'Por pagar', n: impagas.length, c: 'border-red-500/50 text-red-300', f: () => setSoloImpagas(true) },
+              { t: 'Pagadas', n: facturas.filter(f => estadoPago(f) === 'pagada').length, c: 'border-emerald-500/50 text-emerald-300', f: () => setSoloPagadas(true) },
+              { t: 'Con dudas', n: facturas.filter(f => f.items.some(duda)).length, c: 'border-amber-500/50 text-amber-300', f: () => setSoloDudas(true) },
+              { t: 'Todas las facturas', n: facturas.length, c: 'border-blue-500/50 text-blue-300', f: () => setTodas(true) },
+            ].map(b => (
+              <button key={b.t} onClick={b.f} className={`p-4 rounded-2xl border bg-slate-900 hover:bg-slate-800 text-left ${b.c}`}>
+                <p className="text-2xl font-black">{b.n}</p>
+                <p className="text-sm font-black">{b.t}</p>
+              </button>
+            ))}
+          </div>
+          <div>
+            <p className="text-xs font-black text-slate-400 uppercase mb-2">Proveedores</p>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+              {proveedoresChips.map(([k, e]) => (
+                <button key={k} onClick={() => setProv(k)} className="p-3 rounded-xl border border-slate-700 bg-slate-900 hover:border-blue-500 text-left">
+                  <p className="text-sm font-black text-white truncate">{e.nombre}</p>
+                  <p className="text-xs text-slate-500">{e.n} {e.n === 1 ? 'factura' : 'facturas'}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {vista === 'facturas' && !enInicio && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={volverInicio} className="px-3 py-2 text-xs font-black rounded-xl border border-slate-700 text-slate-300 hover:text-white">← Volver</button>
+          {prov && <span className="px-3 py-1.5 text-xs font-black rounded-full bg-blue-600 text-white">{proveedoresChips.find(([k]) => k === prov)?.[1].nombre}</span>}
+          {soloImpagas && <span className="px-3 py-1.5 text-xs font-black rounded-full bg-red-500/20 text-red-300">Por pagar</span>}
+          {soloPagadas && <span className="px-3 py-1.5 text-xs font-black rounded-full bg-emerald-500/20 text-emerald-300">Pagadas</span>}
+          {soloDudas && <span className="px-3 py-1.5 text-xs font-black rounded-full bg-amber-500/20 text-amber-300">Con dudas</span>}
+          <span className="text-xs text-slate-500">{filtradas.length} facturas</span>
         </div>
       )}
 
@@ -334,7 +351,7 @@ export default function TabRegistro({ onIA }: { onIA?: () => void } = {}) {
       <datalist id="insumos-stock">{stockNombres.map(n => <option key={n} value={n} />)}</datalist>
 
       {/* ───────── FACTURAS ───────── */}
-      {vista === 'facturas' && (
+      {vista === 'facturas' && !enInicio && (
         <div className="space-y-3">
           {filtradas.length === 0 && <p className="text-center text-slate-500 font-bold py-16">No hay facturas que coincidan</p>}
           {filtradas.map(f => {
