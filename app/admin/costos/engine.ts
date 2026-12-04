@@ -47,18 +47,42 @@ export const ALIAS_PRECIO: Record<string, string> = {
   'aceite': 'aceite girasol',
   'aceite eloico': 'aceite alto oleico',
   'pan kalis': 'pan kalis golden',   // es el mismo pan
-  'mostaza': 'savora',               // la mostaza que se compra es Savora
+  'bolsa burger': 'bolsas deli burguer', // bolsa de delivery (factura: 50 por unidad)
+  'mostaza': 'savora',              // la mostaza que se compra es Savora
   'nalga bife': 'nalga',             // el bife se corta de la nalga
+  'mejorador concentrado': 'mejorador mejormiga', // el mejorador que se compra es Mejormiga
+  'harina': 'harina 000',            // la harina de las recetas (cebolla crispy) es 000
+  'mayo club': 'mayonesa',           // la mayo de los combos es la mayonesa cargada
+  'milanesa carne stock prod': 'nalga',   // las milanesas de carne se hacen con nalga
+  'milanesa pollo stock prod': 'pollo',
+  'relish': 'pepino encurtido',      // el relish es pepino encurtido picado
+  'cream chesse': 'queso crema',     // mismo queso crema (escrito distinto en Fudo)
+  'morron colorado': 'morron',    // mismo precio que el morrón cargado
 };
+/** Nombres de Fudo que son una receta de cocina del panel con otro nombre. */
+export const ALIAS_RECETA: Record<string, string> = {
+  'salsa napo': 'salsa napolitana',
+  'salsa de ajo club': 'salsa de ajo',
+};
+/** Milanesas que se arman en cocina: qué menjunje usan y cuánto pesa cada unidad (kg) si Fudo las cuenta por unidad. */
+export const MILANESA_ARMADA: Record<string, { menjunje: string; porUnidad?: number }> = {
+  'milanesa': { menjunje: 'Menjunje Milanesa Carne' },
+  'milanesa de carne empanada': { menjunje: 'Menjunje Milanesa Carne', porUnidad: 0.3 },
+  'milanesa suprema': { menjunje: 'Menjunje Milanesa Pollo' },
+  'milanesa de pollo empanada': { menjunje: 'Menjunje Milanesa Pollo', porUnidad: 0.3 },
+};
+const MENJUNJE_POR_KG_MILA = 200 / 300; // 200 g de carne cruda (con su menjunje) por cada 300 g de milanesa armada; el resto es empanado
+const PAN_RALLADO_POR_KG_MILA = 0.15; // kg por kg de milanesa (igual que el descuento de stock)
+const HUEVOS_POR_KG_MILA = 1;          // huevos por kg de milanesa
 /**
  * Insumos que Fudo cuenta por unidad pero se compran por kilo: clave del precio cargado y peso de cada unidad (kg).
  * Feta de cheddar: 140 fetas = 1,66 kg (remito Tonadita) → ~11,9 g.
  */
 export const PESO_POR_UNIDAD: Record<string, { clave: string; kg: number }> = {
   'queso chedar': { clave: 'cheddar en feta', kg: 1.66 / 140 },
-  // ESTIMADOS (no se pesaron): lámina Folex 25x37 ≈ 1 g (~1.000 por kg); hoja de aluminio térmico ≈ 1,5 g
-  'folex': { clave: 'folex', kg: 0.001 },
-  'papel termico aluminio': { clave: 'aluminio', kg: 0.0015 },
+  // Pesados en cocina: lámina Folex 25x37 = 2 g; hoja de aluminio térmico = 7 g
+  'folex': { clave: 'folex', kg: 0.002 },
+  'papel termico aluminio': { clave: 'aluminio', kg: 0.007 },
 };
 /**
  * Verduras procesadas en cocina: precio del kilo crudo y rendimiento (kg útiles por kg crudo).
@@ -149,6 +173,10 @@ export function crearResolver(stockRows: StockRow[], precios: Precios, manoObraM
     const k = norm(nombre);
     const row = matchStock(nombre, stockRows);
     // 1) precio cargado a mano (por el nombre o por el insumo de stock que coincide)
+    // (si la receta lo cuenta por unidad y el precio está por kilo, manda el peso por unidad)
+    const porU0 = PESO_POR_UNIDAD[k];
+    const pk0 = porU0 ? precioCargado(precios, porU0.clave) : undefined;
+    if (porU0 && pk0 && unidadBase(pk0.unidad) === 'kg') return { precio: pk0.precio * porU0.kg, unidad: 'u', fuente: 'manual', incompleto: false, detalle: `${Math.round(porU0.kg * 1000 * 10) / 10} g por unidad · ${porU0.clave}` };
     const m = precioCargado(precios, k, row ? norm(row.nombre) : undefined);
     if (m) return { precio: m.precio, unidad: m.unidad, fuente: 'manual', incompleto: false };
     // verdura procesada = precio del crudo ÷ rendimiento
@@ -166,8 +194,22 @@ export function crearResolver(stockRows: StockRow[], precios: Precios, manoObraM
     // el agua de las recetas no tiene costo (si alguien carga un precio, manda ese)
     if (esAgua(nombre)) return { precio: 0, unidad: 'kg', fuente: 'crudo', incompleto: false, detalle: 'agua: sin costo' };
     if (depth > 4) return falta(row?.unidad ?? 'kg');
+    // milanesa armada en cocina: menjunje (carne/pollo + huevo, ajo, limón, sal, perejil) + empanado (0,15 kg de pan rallado y 1 huevo por kg)
+    const mila = MILANESA_ARMADA[k];
+    if (mila) {
+      const mj = resolver(mila.menjunje, depth + 1);
+      const pan = resolver('pan rallado', depth + 1);
+      const hue = resolver('huevo', depth + 1);
+      if (mj.precio === null || pan.precio === null || hue.precio === null || !mj.unidad.startsWith('kg') || pan.unidad !== 'kg')
+        return falta(mila.porUnidad ? 'u' : 'kg', undefined, [...new Set([...(mj.faltantes ?? []), ...(mj.precio === null ? [mila.menjunje] : []), ...(pan.precio === null ? ['Pan rallado'] : []), ...(hue.precio === null ? ['Huevo'] : [])])]);
+      const porKg = MENJUNJE_POR_KG_MILA * mj.precio + PAN_RALLADO_POR_KG_MILA * pan.precio + HUEVOS_POR_KG_MILA * hue.precio;
+      const incompleto = mj.incompleto || pan.incompleto || hue.incompleto;
+      return mila.porUnidad
+        ? { precio: porKg * mila.porUnidad, unidad: 'u', fuente: 'receta', incompleto, faltantes: mj.faltantes, detalle: `${mila.porUnidad * 1000} g por unidad · menjunje + empanado` }
+        : { precio: porKg, unidad: 'kg', fuente: 'receta', incompleto, faltantes: mj.faltantes, detalle: 'menjunje + empanado (pan rallado y huevo)' };
+    }
     // 2) elaborado con receta de cocina
-    const rec = recetaPorNombre.get(k);
+    const rec = recetaPorNombre.get(k) ?? recetaPorNombre.get(ALIAS_RECETA[k] ?? '');
     if (rec) return costoDeReceta(rec, depth);
     // el medallón se arma con su mezcla: 120 g, 66% carne (cuadril) y 34% grasa
     if (k === 'medallones burger') {
