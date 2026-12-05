@@ -7,6 +7,7 @@ import CostosProductos from './costos/CostosProductos';
 import CostosPrecios from './costos/CostosPrecios';
 import CostosReceta from './costos/CostosReceta';
 import CostosManoObra from './costos/CostosManoObra';
+import CostosPlanilla from './costos/CostosPlanilla';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Costos: recetas de cocina, costo de cada producto que se vende y precios de insumos.
@@ -14,7 +15,7 @@ import CostosManoObra from './costos/CostosManoObra';
 // Precios en la tabla `costos_insumos` (sql/20261104_costos_insumos.sql).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Vista = 'costos' | 'precios' | 'receta' | 'mano';
+type Vista = 'costos' | 'precios' | 'receta' | 'mano' | 'planilla';
 
 export default function TabCostos() {
   const datos = useDatosCostos();
@@ -32,6 +33,7 @@ export default function TabCostos() {
         </div>
         <HopeSwitch fit name="costos-vista"
           options={[
+            { id: 'planilla', label: '📊 Planilla' },
             { id: 'receta',  label: '🧮 Recetas' },
             { id: 'costos',  label: '🍔 Costos' },
             { id: 'precios', label: '💲 Precios de insumos' },
@@ -55,6 +57,7 @@ export default function TabCostos() {
       {vista === 'precios' && <CostosPrecios datos={datos} />}
       {vista === 'receta'  && <CostosReceta datos={datos} />}
       {vista === 'mano'    && <CostosManoObra datos={datos} />}
+      {vista === 'planilla' && <CostosPlanilla datos={datos} />}
     </div>
   );
 }

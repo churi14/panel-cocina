@@ -114,6 +114,37 @@ export function useManoObra() {
   return { historial, modo, guardar, borrar, vigente: vigenteEntrada?.por_medallon ?? MANO_OBRA_MEDALLON, vigenteEntrada };
 }
 
+
+/** Costos fijos del mes: servicios, sueldos y unidades vendidas. Tabla `costos_fijos` (sql/20261205_costos_fijos.sql). */
+export type FilaFijo = { id: string; tipo: 'servicio' | 'sueldo' | 'unidades'; nombre: string; monto: number };
+
+export function useCostosFijos() {
+  const LS = 'costos_fijos';
+  const [filas, setFilas] = useState<FilaFijo[]>([]);
+  const [modo, setModo] = useState<Modo>('cargando');
+
+  useEffect(() => {
+    (async () => {
+      const { data, error } = await supabase.from('costos_fijos').select('id, tipo, nombre, monto').order('updated_at');
+      if (!error && data) { setFilas(data.map((r: any) => ({ ...r, monto: Number(r.monto) }))); setModo('nube'); return; }
+      try { const raw = localStorage.getItem(LS); if (raw) setFilas(JSON.parse(raw)); } catch { /* sin localStorage */ }
+      setModo('local');
+    })();
+  }, []);
+
+  const persistirLocal = (next: FilaFijo[]) => { if (modo === 'local') { try { localStorage.setItem(LS, JSON.stringify(next)); } catch { /* ignorar */ } } };
+
+  const guardar = async (f: FilaFijo) => {
+    setFilas(prev => { const next = prev.some(x => x.id === f.id) ? prev.map(x => x.id === f.id ? f : x) : [...prev, f]; persistirLocal(next); return next; });
+    if (modo === 'nube') await supabase.from('costos_fijos').upsert({ ...f, updated_at: new Date().toISOString() }, { onConflict: 'id' });
+  };
+  const borrar = async (id: string) => {
+    setFilas(prev => { const next = prev.filter(x => x.id !== id); persistirLocal(next); return next; });
+    if (modo === 'nube') await supabase.from('costos_fijos').delete().eq('id', id);
+  };
+  return { filas, modo, guardar, borrar };
+}
+
 /** Todo lo que necesitan las pantallas de costos, cargado una sola vez. */
 export function useDatosCostos() {
   const p = usePrecios();
