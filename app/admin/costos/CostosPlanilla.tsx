@@ -60,6 +60,12 @@ export default function CostosPlanilla({ datos }: { datos: DatosCostos }) {
   const [preciosFudo, setPreciosFudo] = useState<Record<string, number>>({});
   const [msgFudo, setMsgFudo] = useState('');
   const [cargandoFudo, setCargandoFudo] = useState(false);
+  const [mesesFudo, setMesesFudo] = useState<Record<string, number>>({});   // mes (AAAA-MM) → unidades vendidas
+  const [sigPag, setSigPag] = useState(1);
+  const [finFudo, setFinFudo] = useState(false);
+  const [panelMeses, setPanelMeses] = useState(false);
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
 
   // Precios de venta de Fudo: se usan si el producto no tiene uno cargado a mano en Costos.
   useEffect(() => {
@@ -79,22 +85,32 @@ export default function CostosPlanilla({ datos }: { datos: DatosCostos }) {
 
   const guardarUnidades = (n: number) => fijos.guardar({ id: filaUnidades?.id ?? 'unidades', tipo: 'unidades', nombre: 'Unidades vendidas al mes', monto: n });
 
-  const traerDeFudo = async () => {
-    setCargandoFudo(true); setMsgFudo('');
+  // Lee ventas de Fudo de a 5 páginas (500 ventas c/u, de la más nueva a la más vieja) y suma las unidades por mes.
+  const leerMeses = async () => {
+    setCargandoFudo(true); setMsgFudo(''); setPanelMeses(true);
     try {
-      const j = await fetch('/api/fudo?action=sales_items_monthly&from=1&to=5').then(r => r.json());
+      const to = sigPag + 4;
+      const j = await fetch(`/api/fudo?action=sales_items_monthly&from=${sigPag}&to=${to}`).then(r => r.json());
+      const acum = { ...mesesFudo };
+      Object.entries(j.porMes ?? {}).forEach(([m, prods]) => { acum[m] = (acum[m] ?? 0) + Object.values(prods as Record<string, number>).reduce((t, x) => t + x, 0); });
+      setMesesFudo(acum); setSigPag(to + 1); setFinFudo(!!j.fin);
       const mesActual = hoyISO().slice(0, 7);
-      const meses = Object.keys(j.porMes ?? {}).sort().reverse();
-      const mes = meses.find(m => m < mesActual);
-      if (!mes) { setMsgFudo('Fudo no devolvió un mes completo para tomar.'); return; }
-      const n = Object.values(j.porMes[mes] as Record<string, number>).reduce((s, x) => s + x, 0);
-      const parcial = !j.fin && mes === meses[meses.length - 1];
-      guardarUnidades(Math.round(n));
-      const [y, m] = mes.split('-');
-      setMsgFudo(`${MESES[Number(m) - 1]} ${y}: ${formatNumero(n, 0)} unidades${parcial ? ' (puede estar incompleto: el mes sigue más atrás de lo que se leyó)' : ''}.`);
+      const claves = Object.keys(acum).sort();
+      const completos = claves.filter((m, i) => m < mesActual && !(i === 0 && !j.fin));
+      if (completos.length) { setHasta(completos[completos.length - 1]); setDesde(completos[Math.max(0, completos.length - 3)]); }
     } catch { setMsgFudo('No se pudo leer Fudo. Probá de nuevo.'); }
     finally { setCargandoFudo(false); }
   };
+
+  const mesActual = hoyISO().slice(0, 7);
+  const listaMeses = useMemo(() => {
+    const claves = Object.keys(mesesFudo).sort();
+    return claves.map((m, i) => ({ m, n: mesesFudo[m], parcial: m >= mesActual || (i === 0 && !finFudo) }));
+  }, [mesesFudo, finFudo, mesActual]);
+  const elegibles = listaMeses.filter(x => !x.parcial);
+  const enRango = elegibles.filter(x => x.m >= desde && x.m <= hasta);
+  const promedio = enRango.length ? Math.round(enRango.reduce((t, x) => t + x.n, 0) / enRango.length) : 0;
+  const nombreMes = (m: string) => { const [y, mm] = m.split('-'); return `${MESES[Number(mm) - 1]} ${y}`; };
 
   const productos = useMemo(() => {
     const resolver = crearResolver(stockRows, precios, datos.manoObra.vigente);
@@ -168,9 +184,42 @@ export default function CostosPlanilla({ datos }: { datos: DatosCostos }) {
             <span className="text-[10px] text-slate-500 uppercase font-bold mb-1 block">Unidades que se venden al mes</span>
             <PrecioInput valor={unidades || null} ancho="w-32" onCommit={v => guardarUnidades(v ?? 0)} />
           </label>
-          <button type="button" onClick={traerDeFudo} disabled={cargandoFudo}
-            className="inline-flex items-center gap-1.5 px-3 py-2 hp-glass font-black text-xs disabled:opacity-50"><Download size={14} />{cargandoFudo ? 'Leyendo Fudo…' : 'Traer del último mes de Fudo'}</button>
-          {msgFudo && <p className="text-xs text-slate-400 basis-full">{msgFudo}</p>}
+          <button type="button" onClick={panelMeses ? () => setPanelMeses(false) : leerMeses} disabled={cargandoFudo}
+            className="inline-flex items-center gap-1.5 px-3 py-2 hp-glass font-black text-xs disabled:opacity-50"><Download size={14} />{cargandoFudo ? 'Leyendo Fudo…' : panelMeses ? 'Cerrar' : 'Traer de Fudo'}</button>
+          {msgFudo && <p className="text-xs text-red-400 basis-full">{msgFudo}</p>}
+          {panelMeses && listaMeses.length > 0 && (
+            <div className="basis-full bg-slate-800/50 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-400">
+                <label className="flex items-center gap-2">Desde
+                  <select value={desde} onChange={e => { setDesde(e.target.value); if (e.target.value > hasta) setHasta(e.target.value); }} className="py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-800 text-white">
+                    {elegibles.map(x => <option key={x.m} value={x.m}>{nombreMes(x.m)}</option>)}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">Hasta
+                  <select value={hasta} onChange={e => { setHasta(e.target.value); if (e.target.value < desde) setDesde(e.target.value); }} className="py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-800 text-white">
+                    {elegibles.map(x => <option key={x.m} value={x.m}>{nombreMes(x.m)}</option>)}
+                  </select>
+                </label>
+                {!finFudo && <button type="button" onClick={leerMeses} disabled={cargandoFudo} className="text-blue-400 hover:text-blue-300 font-black disabled:opacity-50">Leer meses anteriores</button>}
+              </div>
+              <ul className="text-sm space-y-1">
+                {[...listaMeses].reverse().map(x => {
+                  const dentro = !x.parcial && x.m >= desde && x.m <= hasta;
+                  return (
+                    <li key={x.m} className={`flex justify-between gap-3 ${dentro ? 'text-white' : 'text-slate-500'}`}>
+                      <span>{nombreMes(x.m)}{x.m >= mesActual ? ' · en curso' : x.parcial ? ' · incompleto' : ''}</span>
+                      <span className="font-black">{formatNumero(x.n, 0)} u</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 pt-3">
+                <p className="text-sm text-slate-300">Promedio de {enRango.length} {enRango.length === 1 ? 'mes' : 'meses'}: <strong className="text-white">{formatNumero(promedio, 0)} unidades por mes</strong></p>
+                <button type="button" disabled={!promedio} onClick={() => { guardarUnidades(promedio); setPanelMeses(false); }}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl text-sm disabled:opacity-40">Usar este promedio</button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="grid sm:grid-cols-3 gap-3">
           <div className="bg-slate-800/60 rounded-xl p-3"><p className="text-[10px] text-slate-500 uppercase font-bold">Fijos totales</p><p className="text-xl font-black text-white">{formatPlata(totalFijos)}</p></div>
