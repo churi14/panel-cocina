@@ -6,7 +6,7 @@ import AdminTour from '../components/AdminTour';
 import {
   LogOut, Bell, Package, TrendingUp,
   RefreshCw, Activity, ChefHat, Users, CheckCircle2, Sun, Moon, AlertTriangle, FileText, Trash2, FileSpreadsheet, BookOpen,
-  Menu, X, Clock, ArrowLeftRight, Calculator, Truck, ReceiptText
+  Menu, X, Clock, ArrowLeftRight, Calculator, Truck, ReceiptText, Gift
 } from 'lucide-react';
 import { Movement, Notification, diaLocal } from './types';
 import TabDashboard   from './TabDashboard';
@@ -23,6 +23,7 @@ import TabTareas      from './TabTareas';
 import TabAuditoria   from './TabAuditoria';
 import TabFichador      from './TabFichador';
 import TabFacturas      from './TabFacturas';
+import TabNavidad       from './TabNavidad';
 import TabDesperdicios    from './TabDesperdicios';
 import TabProcedimientos  from './TabProcedimientos';
 import ExportModal        from './ExportModal';
@@ -52,7 +53,7 @@ export default function AdminDashboard({ onLock, onIrACocina }: { onLock: () => 
     });
   };
 
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'movements' | 'stock' | 'factura' | 'ventas' | 'costos' | 'compras' | 'registro' | 'equipo' | 'tareas' | 'auditoria' | 'fichador' | 'desperdicios' | 'procedimientos'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'movements' | 'stock' | 'factura' | 'ventas' | 'costos' | 'compras' | 'registro' | 'equipo' | 'tareas' | 'auditoria' | 'fichador' | 'desperdicios' | 'procedimientos' | 'navidad'>('dashboard');
   const [stockSubTab, setStockSubTab] = useState<'produccion' | 'materias'>('materias');
   const [filterType, setFilterType]             = useState<'all' | 'ingreso' | 'egreso'>('all');
   const [filterOp, setFilterOp]                 = useState('all');
@@ -211,6 +212,9 @@ export default function AdminDashboard({ onLock, onIrACocina }: { onLock: () => 
       { id: 'desperdicios',   label: 'Desperdicios',   icon: <Trash2 size={18} /> },
       { id: 'procedimientos', label: 'Procedimientos', icon: <BookOpen size={18} /> },
     ] },
+    { label: 'Fiestas', items: [
+      { id: 'navidad',    label: 'Navidad',     icon: <Gift size={18} /> },
+    ] },
   ];
   const activeLabel = NAV.flatMap(g => g.items).find(i => i.id === activeTab)?.label ?? 'Admin';
   const goTab = (id: TabId) => { setActiveTab(id); setMenuOpen(false); };
@@ -357,6 +361,7 @@ export default function AdminDashboard({ onLock, onIrACocina }: { onLock: () => 
         {activeTab === 'factura'       && <TabFacturas />}
         {activeTab === 'desperdicios'   && <TabDesperdicios />}
         {activeTab === 'procedimientos' && <TabProcedimientos />}
+        {activeTab === 'navidad'        && <TabNavidad />}
       </main>
 
       </div>

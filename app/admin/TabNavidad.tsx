@@ -1,0 +1,366 @@
+"use client";
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Gift, Upload, Trash2, Printer } from 'lucide-react';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Navidad: duendes personalizables. Se suben las fotos de los empleados, cada cara se acomoda
+// dentro de un duende (4 modelos dibujados acá en SVG) y se arma una hoja A4 lista para imprimir.
+// Las fotos quedan guardadas solo en este navegador (localStorage).
+// ─────────────────────────────────────────────────────────────────────────────
+
+type Modelo = 1 | 2 | 3 | 4 | 5 | 6;
+type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean };
+
+const MODELOS: { id: Modelo; nombre: string }[] = [
+  { id: 1, nombre: 'Clásico' }, { id: 2, nombre: 'Con regalos' }, { id: 3, nombre: 'Brazos arriba' }, { id: 4, nombre: 'Con falda' },
+  { id: 5, nombre: 'Con short' }, { id: 6, nombre: 'Orejón' },
+];
+
+/** Modelos hechos con una imagen: la foto se pone como un óvalo sobre la cara dibujada (medidas en píxeles de la imagen). */
+const IMAGENES: Record<5 | 6, { src: string; w: number; h: number; cx: number; cy: number; rx: number; ry: number }> = {
+  5: { src: '/duendes/duende-5.jpg', w: 800, h: 1194, cx: 349, cy: 406, rx: 160, ry: 122 },
+  6: { src: '/duendes/duende-6.jpg', w: 800, h: 1217, cx: 381, cy: 375, rx: 152, ry: 128 },
+};
+const PIEL = '#f6d3b3', SOMBRA = '#e3b08a', VERDE = '#2fa84f', VERDE_OSC = '#2e7d3a', ROJO = '#e53935', ORO = '#ffd93b', MARRON = '#5a3a22';
+const LS = 'navidad_duendes';
+const nuevoId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random()));
+
+const PALETA: Record<1 | 2 | 3 | 4, { gorro: string; banda: string; torso: string; cuello: string; piernas: string; botas: string; medias: boolean }> = {
+  1: { gorro: VERDE, banda: ROJO, torso: VERDE, cuello: ORO, piernas: ROJO, botas: VERDE, medias: false },
+  2: { gorro: VERDE_OSC, banda: ROJO, torso: VERDE_OSC, cuello: ROJO, piernas: ROJO, botas: VERDE_OSC, medias: true },
+  3: { gorro: VERDE, banda: ROJO, torso: ROJO, cuello: VERDE, piernas: ROJO, botas: VERDE, medias: true },
+  4: { gorro: ROJO, banda: VERDE, torso: ROJO, cuello: '#ffffff', piernas: ROJO, botas: ROJO, medias: true },
+};
+
+/** Un duende de pie. Si hay foto, la cara va dentro del óvalo y el gorro queda por encima (como en los modelos de ejemplo). */
+export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Modelo; foto?: string; zoom?: number; ox?: number; oy?: number }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  if (modelo >= 5) {
+    const m = IMAGENES[modelo as 5 | 6];
+    const bw = 2 * m.rx * 1.08 * zoom, bh = 2 * m.ry * 1.1 * zoom;
+    return (
+      <svg viewBox={`0 0 ${m.w} ${m.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Duende ${MODELOS[modelo - 1].nombre}`}>
+        <defs><clipPath id={`cara${uid}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath></defs>
+        <image href={m.src} x="0" y="0" width={m.w} height={m.h} />
+        {foto && (
+          <g>
+            <g clipPath={`url(#cara${uid})`}>
+              <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
+              <image href={foto} x={m.cx - bw / 2 + ox * 2 * m.rx} y={m.cy - bh / 2 + oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" />
+            </g>
+            <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="4" />
+          </g>
+        )}
+      </svg>
+    );
+  }
+  const p = PALETA[modelo as 1 | 2 | 3 | 4];
+  const falda = modelo === 4;
+  const piernasY = falda ? 258 : 232;
+  const fill = p.medias ? `url(#med${uid})` : p.piernas;
+  const w = 76 * zoom, h = 84 * zoom;
+
+  return (
+    <svg viewBox="0 -45 200 385" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Duende ${MODELOS[modelo - 1].nombre}`}>
+      <defs>
+        <clipPath id={`cara${uid}`}><ellipse cx="100" cy="104" rx="35" ry="38" /></clipPath>
+        <pattern id={`med${uid}`} width="12" height="12" patternUnits="userSpaceOnUse">
+          <rect width="12" height="6" fill="#ffffff" /><rect y="6" width="12" height="6" fill={ROJO} />
+        </pattern>
+      </defs>
+
+      {/* piernas y botas */}
+      <rect x="77" y={piernasY} width="21" height={304 - piernasY} fill={fill} />
+      <rect x="102" y={piernasY} width="21" height={304 - piernasY} fill={fill} />
+      <path d="M74 298 L99 298 L99 316 Q97 328 76 328 Q56 328 60 317 Q70 317 74 306 Z" fill={p.botas} stroke="#00000022" />
+      <path d="M126 298 L101 298 L101 316 Q103 328 124 328 Q144 328 140 317 Q130 317 126 306 Z" fill={p.botas} stroke="#00000022" />
+      <circle cx="58" cy="318" r="5" fill={ORO} /><circle cx="142" cy="318" r="5" fill={ORO} />
+
+      {/* torso */}
+      {falda ? (
+        <>
+          <path d="M66 138 Q100 130 134 138 L138 202 L62 202 Z" fill={p.torso} />
+          <path d="M60 196 L140 196 L160 266 L40 266 Z" fill={VERDE} />
+          <polygon points="40,262 52,276 64,263 76,277 88,263 100,277 112,263 124,277 136,263 148,276 160,262" fill={VERDE} />
+          <rect x="62" y="194" width="76" height="9" fill={MARRON} />
+        </>
+      ) : (
+        <>
+          <path d="M66 138 Q100 130 134 138 L146 238 L54 238 Z" fill={p.torso} />
+          <polygon points="54,232 64,248 74,234 84,250 94,234 104,250 114,234 124,250 134,234 144,248 146,232" fill={p.torso} />
+          <rect x="59" y="190" width="82" height="15" fill={MARRON} />
+          <rect x="91" y="187" width="18" height="21" rx="2" fill={ORO} /><rect x="96" y="192" width="8" height="11" fill={MARRON} />
+          {modelo === 3 && (<><circle cx="100" cy="162" r="4" fill={ORO} /><circle cx="100" cy="177" r="4" fill={ORO} /></>)}
+        </>
+      )}
+      <polygon points="66,136 78,154 89,140 100,157 111,140 122,154 134,136 126,132 74,132" fill={p.cuello} />
+
+      {/* brazos */}
+      {modelo === 1 && (
+        <g fill="none" stroke={p.torso} strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M72 150 L44 178 L66 204" /><path d="M128 150 L156 178 L134 204" />
+        </g>
+      )}
+      {modelo === 3 && (
+        <g fill="none" stroke={p.torso} strokeWidth="15" strokeLinecap="round">
+          <path d="M72 150 L36 140" /><path d="M128 150 L164 140" />
+        </g>
+      )}
+      {modelo === 2 && (
+        <g fill="none" stroke={p.torso} strokeWidth="15" strokeLinecap="round">
+          <path d="M72 150 L58 202" /><path d="M128 150 L142 202" />
+        </g>
+      )}
+      {modelo === 4 && (
+        <g fill="none" stroke={p.torso} strokeWidth="14" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M72 150 L48 178 L68 198" /><path d="M128 150 L150 178 L134 196" />
+        </g>
+      )}
+      {modelo === 1 && (<><circle cx="66" cy="206" r="7.5" fill={PIEL} /><circle cx="134" cy="206" r="7.5" fill={PIEL} /></>)}
+      {modelo === 3 && (<><circle cx="29" cy="138" r="8.5" fill={PIEL} /><circle cx="171" cy="138" r="8.5" fill={PIEL} /></>)}
+      {modelo === 4 && (<><circle cx="68" cy="200" r="7.5" fill={PIEL} />
+        <rect x="128" y="188" width="30" height="24" rx="2" fill={ORO} stroke="#c9a400" /><rect x="140" y="188" width="6" height="24" fill={ROJO} />
+        <circle cx="136" cy="198" r="7.5" fill={PIEL} /></>)}
+
+      {/* regalos del modelo 2 */}
+      {modelo === 2 && (
+        <g>
+          <rect x="58" y="206" width="84" height="48" rx="3" fill={VERDE_OSC} stroke="#1c5226" />
+          {[[70, 216], [88, 232], [112, 218], [126, 240], [76, 244]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3.2" fill={ORO} />)}
+          <rect x="96" y="206" width="8" height="48" fill={ROJO} />
+          <rect x="68" y="174" width="64" height="33" rx="3" fill={ROJO} stroke="#9b1b19" />
+          {[[78, 184], [92, 196], [112, 186], [122, 198]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="3" fill="#ffffff" />)}
+          <rect x="96" y="174" width="8" height="33" fill={ORO} />
+          <rect x="80" y="152" width="40" height="23" rx="3" fill="#fff6dc" stroke="#d8c690" />
+          <rect x="96" y="152" width="8" height="23" fill={ROJO} />
+          <ellipse cx="90" cy="148" rx="10" ry="6" fill={ROJO} /><ellipse cx="110" cy="148" rx="10" ry="6" fill={ROJO} /><circle cx="100" cy="150" r="4" fill="#9b1b19" />
+          <circle cx="58" cy="208" r="7.5" fill={PIEL} /><circle cx="142" cy="208" r="7.5" fill={PIEL} />
+        </g>
+      )}
+
+      {/* cabeza grande: orejas, cara y gorro (escala desde el mentón) */}
+      <g transform="translate(100 142) scale(1.3) translate(-100 -142)">
+      {/* orejas */}
+      <path d="M67 98 L28 68 L69 120 Z" fill={PIEL} stroke={SOMBRA} /><path d="M64 100 L40 80 L66 113 Z" fill={SOMBRA} opacity="0.55" />
+      <path d="M133 98 L172 68 L131 120 Z" fill={PIEL} stroke={SOMBRA} /><path d="M136 100 L160 80 L134 113 Z" fill={SOMBRA} opacity="0.55" />
+
+      {/* cara */}
+      {foto ? (
+        <g>
+          <g clipPath={`url(#cara${uid})`}>
+            <rect x="60" y="62" width="80" height="84" fill={PIEL} />
+            <image href={foto} x={100 - w / 2 + ox * 76} y={104 - h / 2 + oy * 84} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
+          </g>
+          <ellipse cx="100" cy="104" rx="35" ry="38" fill="none" stroke={SOMBRA} strokeWidth="1.5" />
+        </g>
+      ) : (
+        <g>
+          <ellipse cx="100" cy="104" rx="35" ry="38" fill={PIEL} stroke={SOMBRA} strokeWidth="1.5" />
+          <circle cx="88" cy="112" r="3.2" fill={MARRON} /><circle cx="112" cy="112" r="3.2" fill={MARRON} />
+          <path d="M88 124 Q100 135 112 124" fill="none" stroke={MARRON} strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="80" cy="121" r="4.5" fill="#f4a38c" opacity="0.6" /><circle cx="120" cy="121" r="4.5" fill="#f4a38c" opacity="0.6" />
+        </g>
+      )}
+
+      {/* gorro */}
+      <path d="M58 78 C60 44 96 14 148 6 C137 26 139 54 142 78 Z" fill={p.gorro} stroke="#00000022" />
+      <polygon points="54,72 63,90 75,78 87,92 100,79 113,92 125,78 137,90 146,72 146,62 54,62" fill={p.banda} stroke="#00000022" />
+      <circle cx="150" cy="7" r="8" fill={ORO} stroke="#c9a400" />
+      </g>
+    </svg>
+  );
+}
+
+const leerFoto = (file: File): Promise<string> => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onerror = () => rej(new Error('lectura'));
+  r.onload = () => {
+    const img = new Image();
+    img.onerror = () => rej(new Error('imagen'));
+    img.onload = () => {
+      const k = Math.min(1, 480 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.src = r.result as string;
+  };
+  r.readAsDataURL(file);
+});
+
+export default function TabNavidad() {
+  const [personas, setPersonas] = useState<Persona[]>([]);
+  const [listo, setListo] = useState(false);
+  const [modeloNuevo, setModeloNuevo] = useState<Modelo>(1);
+  const [aviso, setAviso] = useState('');
+  const [cols, setCols] = useState(2);
+  const [filas, setFilas] = useState(2);
+  const [titulo, setTitulo] = useState('Duendes navideños');
+  const [nombres, setNombres] = useState(true);
+  const [corte, setCorte] = useState(true);
+  const hojasRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try { const raw = localStorage.getItem(LS); if (raw) setPersonas(JSON.parse(raw)); } catch { /* sin localStorage */ }
+    setListo(true);
+  }, []);
+  useEffect(() => {
+    if (!listo) return;
+    try { localStorage.setItem(LS, JSON.stringify(personas)); }
+    catch { setAviso('No entran más fotos guardadas en este navegador: se mantienen hasta que cierres la pestaña.'); }
+  }, [personas, listo]);
+
+  const subir = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setAviso('');
+    const nuevas: Persona[] = [];
+    let fallo = 0;
+    for (const f of Array.from(files)) {
+      try {
+        const foto = await leerFoto(f);
+        nuevas.push({ id: nuevoId(), nombre: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), foto, modelo: ((personas.length + nuevas.length) % MODELOS.length + 1) as Modelo, zoom: 1, ox: 0, oy: 0, imprimir: true });
+      } catch { fallo++; }
+    }
+    // el modelo elegido arriba va para la primera foto de esta tanda; después se van alternando
+    if (nuevas.length) { nuevas[0].modelo = modeloNuevo; setPersonas(p => [...p, ...nuevas]); }
+    if (fallo) setAviso(`${fallo} ${fallo === 1 ? 'archivo no se pudo leer' : 'archivos no se pudieron leer'} (probá con JPG o PNG).`);
+  };
+  const cambiar = (id: string, c: Partial<Persona>) => setPersonas(p => p.map(x => x.id === id ? { ...x, ...c } : x));
+  const quitar = (id: string) => setPersonas(p => p.filter(x => x.id !== id));
+
+  const aImprimir = personas.filter(p => p.imprimir);
+  const porHoja = cols * filas;
+  const hojas: Persona[][] = [];
+  for (let i = 0; i < aImprimir.length; i += porHoja) hojas.push(aImprimir.slice(i, i + porHoja));
+
+  const imprimir = () => {
+    const html = hojasRef.current?.innerHTML;
+    if (!html) return;
+    const w = window.open('', '_blank');
+    if (!w) { setAviso('El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes para este sitio.'); return; }
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${titulo}</title><style>
+@page{size:A4;margin:0}
+html,body{margin:0;padding:0;background:#fff}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hoja-n{width:210mm!important;height:297mm!important;aspect-ratio:auto!important;max-width:none!important;border:none!important;margin:0!important;box-sizing:border-box;overflow:hidden;break-after:page;page-break-after:always}
+.hoja-n:last-child{break-after:auto;page-break-after:auto}
+</style></head><body>${html}</body></html>`);
+    w.document.close();
+    setTimeout(() => { w.focus(); w.print(); }, 500);
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-6">
+      <div className="flex items-center gap-3">
+        <div className="w-11 h-11 rounded-xl bg-red-500/10 text-red-400 flex items-center justify-center"><Gift size={22} /></div>
+        <div>
+          <h2 className="text-xl font-black text-white">Navidad · Duendes del equipo</h2>
+          <p className="text-xs text-slate-400">Subí las fotos de los empleados, acomodá la cara dentro del duende y armá la hoja para imprimir.</p>
+        </div>
+      </div>
+
+      {/* Modelos */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-black text-white">1. Elegí un modelo y subí las fotos</p>
+            <p className="text-xs text-slate-400">El modelo elegido se usa para la primera foto; después los modelos se alternan y los podés cambiar duende por duende.</p>
+          </div>
+          <label className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-black rounded-xl text-sm cursor-pointer">
+            <Upload size={16} />Subir fotos de empleados
+            <input type="file" accept="image/*" multiple className="hidden" onChange={e => { subir(e.target.files); e.target.value = ''; }} />
+          </label>
+        </div>
+        <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
+          {MODELOS.map(m => (
+            <button key={m.id} type="button" onClick={() => setModeloNuevo(m.id)}
+              className={`rounded-2xl border p-3 text-center transition ${modeloNuevo === m.id ? 'border-blue-500 bg-blue-500/10' : 'border-slate-700 hover:border-slate-500'}`}>
+              <div className="h-44"><Duende modelo={m.id} /></div>
+              <p className="text-sm font-black text-white mt-1">{m.nombre}</p>
+            </button>
+          ))}
+        </div>
+        {aviso && <p className="text-xs text-amber-300">{aviso}</p>}
+      </div>
+
+      {/* Personas */}
+      <div className="space-y-3">
+        <p className="font-black text-white">2. Acomodá cada cara {personas.length > 0 && <span className="text-slate-500 font-bold text-sm">· {personas.length}</span>}</p>
+        {personas.length === 0 && <p className="text-center text-slate-500 font-bold py-10 bg-slate-900 border border-slate-800 rounded-2xl">Todavía no subiste fotos. Probá con una foto de frente y bien iluminada.</p>}
+        <div className="grid md:grid-cols-2 gap-3">
+          {personas.map(p => (
+            <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex gap-4">
+              <div className="w-28 h-48 shrink-0"><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
+              <div className="flex-1 min-w-0 space-y-2.5">
+                <input value={p.nombre} onChange={e => cambiar(p.id, { nombre: e.target.value })} placeholder="Nombre"
+                  className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-sm font-bold outline-none focus:border-blue-500" />
+                <div className="flex flex-wrap gap-1.5">
+                  {MODELOS.map(m => (
+                    <button key={m.id} type="button" onClick={() => cambiar(p.id, { modelo: m.id })}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-black border ${p.modelo === m.id ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>{m.nombre}</button>
+                  ))}
+                </div>
+                {([['Tamaño de la cara', 'zoom', 0.6, 2.5, 0.05], ['Mover a los costados', 'ox', -0.5, 0.5, 0.01], ['Mover arriba / abajo', 'oy', -0.5, 0.5, 0.01]] as const).map(([et, campo, mn, mx, st]) => (
+                  <label key={campo} className="block">
+                    <span className="text-[10px] text-slate-500 uppercase font-bold">{et}</span>
+                    <input type="range" min={mn} max={mx} step={st} value={p[campo]} onChange={e => cambiar(p.id, { [campo]: Number(e.target.value) })} className="w-full accent-blue-500" />
+                  </label>
+                ))}
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-400 cursor-pointer select-none">
+                    <input type="checkbox" checked={p.imprimir} onChange={e => cambiar(p.id, { imprimir: e.target.checked })} className="accent-blue-500" />Imprimir
+                  </label>
+                  <button type="button" onClick={() => quitar(p.id)} title="Quitar" className="p-1.5 text-slate-500 hover:text-red-400"><Trash2 size={15} /></button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Hoja */}
+      {aImprimir.length > 0 && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <p className="font-black text-white">3. Hoja para imprimir <span className="text-slate-500 font-bold text-sm">· {hojas.length} {hojas.length === 1 ? 'hoja' : 'hojas'} A4</span></p>
+            <button type="button" onClick={imprimir} className="inline-flex items-center gap-2 px-4 py-2.5 bg-green-600 hover:bg-green-500 text-white font-black rounded-xl text-sm"><Printer size={16} />Imprimir o guardar PDF</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs font-bold text-slate-400">
+            <label className="flex items-center gap-2">Título
+              <input value={titulo} onChange={e => setTitulo(e.target.value)} className="bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-sm outline-none focus:border-blue-500" />
+            </label>
+            <label className="flex items-center gap-2">Duendes por hoja
+              <select value={`${cols}x${filas}`} onChange={e => { const [c, f] = e.target.value.split('x').map(Number); setCols(c); setFilas(f); }}
+                className="py-1.5 px-2 rounded-lg border border-slate-700 bg-slate-800 text-white">
+                <option value="2x2">4 (2 × 2)</option><option value="2x3">6 (2 × 3)</option><option value="3x3">9 (3 × 3)</option><option value="3x4">12 (3 × 4)</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={nombres} onChange={e => setNombres(e.target.checked)} className="accent-blue-500" />Mostrar nombres</label>
+            <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={corte} onChange={e => setCorte(e.target.checked)} className="accent-blue-500" />Líneas de corte</label>
+          </div>
+          <div className="bg-slate-800/50 rounded-xl p-4 overflow-x-auto">
+            <div ref={hojasRef} style={{ display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
+              {hojas.map((grupo, i) => (
+                <div key={i} className="hoja-n" style={{ width: '100%', maxWidth: 560, aspectRatio: '210 / 297', background: '#ffffff', border: '1px solid #d4d4d8', boxSizing: 'border-box', padding: '5%', display: 'flex', flexDirection: 'column', fontFamily: "'Trebuchet MS', 'Segoe UI', Arial, sans-serif" }}>
+                  <div style={{ textAlign: 'center', fontWeight: 900, fontSize: 'clamp(16px, 4.4cqw, 34px)', letterSpacing: '0.04em', color: '#d62d2a', textTransform: 'uppercase', paddingBottom: '2%', containerType: 'inline-size' }}>
+                    <span style={{ fontSize: 'inherit' }}>{titulo}</span>
+                  </div>
+                  <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: '2%' }}>
+                    {grupo.map(p => (
+                      <div key={p.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
+                        <div style={{ flex: 1, minHeight: 0, width: '100%' }}><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
+                        {nombres && <div style={{ fontWeight: 800, color: '#2e7d3a', fontSize: 'clamp(9px, 1.6vw, 15px)', textAlign: 'center', paddingTop: 4, lineHeight: 1.1 }}>{p.nombre}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500">Al tocar el botón se abre la ventana de impresión: elegí tu impresora o «Guardar como PDF». Para que salgan los colores, dejá activados los gráficos de fondo.</p>
+        </div>
+      )}
+    </div>
+  );
+}
