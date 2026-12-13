@@ -9,7 +9,7 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Modelo = 1 | 2 | 3 | 4 | 5 | 6;
-type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean };
+type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number };
 
 const MODELOS: { id: Modelo; nombre: string }[] = [
   { id: 1, nombre: 'Clásico' }, { id: 2, nombre: 'Con regalos' }, { id: 3, nombre: 'Brazos arriba' }, { id: 4, nombre: 'Con falda' },
@@ -307,6 +307,10 @@ html,body{margin:0;padding:0;background:#fff}
                     <input type="range" min={mn} max={mx} step={st} value={p[campo]} onChange={e => cambiar(p.id, { [campo]: Number(e.target.value) })} className="w-full accent-blue-500" />
                   </label>
                 ))}
+                <label className="block">
+                  <span className="text-[10px] text-slate-500 uppercase font-bold">Tamaño del duende en la hoja · {Math.round((p.escala ?? 1) * 100)} %</span>
+                  <input type="range" min={0.5} max={1.5} step={0.05} value={p.escala ?? 1} onChange={e => cambiar(p.id, { escala: Number(e.target.value) })} className="w-full accent-blue-500" />
+                </label>
                 <div className="flex items-center justify-between pt-1">
                   <label className="flex items-center gap-2 text-xs font-bold text-slate-400 cursor-pointer select-none">
                     <input type="checkbox" checked={p.imprimir} onChange={e => cambiar(p.id, { imprimir: e.target.checked })} className="accent-blue-500" />Imprimir
@@ -349,7 +353,7 @@ html,body{margin:0;padding:0;background:#fff}
                   <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: '2%' }}>
                     {grupo.map(p => (
                       <div key={p.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
-                        <div style={{ flex: 1, minHeight: 0, width: '100%' }}><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
+                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
                         {nombres && <div style={{ fontWeight: 800, color: '#2e7d3a', fontSize: 'clamp(9px, 1.6vw, 15px)', textAlign: 'center', paddingTop: 4, lineHeight: 1.1 }}>{p.nombre}</div>}
                       </div>
                     ))}
