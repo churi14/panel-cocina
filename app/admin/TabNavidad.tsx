@@ -9,8 +9,8 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Modelo = 1 | 2 | 3 | 4 | 5 | 6;
-type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number };
-type EscenaItem = { id: string; escena: number; caras: (string | null)[]; escala?: number; imprimir: boolean };
+type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number; rot?: number };
+type EscenaItem = { id: string; escena: number; caras: (string | null)[]; tam?: number[]; escala?: number; imprimir: boolean };
 type Item = { key: string; nombre: string; escala?: number; persona?: Persona; escena?: EscenaItem };
 
 const MODELOS: { id: Modelo; nombre: string }[] = [
@@ -46,7 +46,7 @@ const PALETA: Record<1 | 2 | 3 | 4, { gorro: string; banda: string; torso: strin
 };
 
 /** Un duende de pie. Si hay foto, la cara va dentro del óvalo y el gorro queda por encima (como en los modelos de ejemplo). */
-export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Modelo; foto?: string; zoom?: number; ox?: number; oy?: number }) {
+export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { modelo: Modelo; foto?: string; zoom?: number; ox?: number; oy?: number; rot?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   if (modelo >= 5) {
     const m = IMAGENES[modelo as 5 | 6];
@@ -59,7 +59,7 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Mod
           <g>
             <g clipPath={`url(#cara${uid})`}>
               <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
-              <image href={foto} x={m.cx - bw / 2 + ox * 2 * m.rx} y={m.cy - bh / 2 + oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" />
+              <image href={foto} x={m.cx - bw / 2 + ox * 2 * m.rx} y={m.cy - bh / 2 + oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${m.cx + ox * 2 * m.rx} ${m.cy + oy * 2 * m.ry})`} />
             </g>
             <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="4" />
           </g>
@@ -162,7 +162,7 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Mod
         <g>
           <g clipPath={`url(#cara${uid})`}>
             <rect x="60" y="62" width="80" height="84" fill={PIEL} />
-            <image href={foto} x={100 - w / 2 + ox * 76} y={104 - h / 2 + oy * 84} width={w} height={h} preserveAspectRatio="xMidYMid slice" />
+            <image href={foto} x={100 - w / 2 + ox * 76} y={104 - h / 2 + oy * 84} width={w} height={h} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${100 + ox * 76} ${104 + oy * 84})`} />
           </g>
           <ellipse cx="100" cy="104" rx="35" ry="38" fill="none" stroke={SOMBRA} strokeWidth="1.5" />
         </g>
@@ -185,25 +185,27 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Mod
 }
 
 /** Una escena con varios duendes. `personas` trae, para cada cara, la persona elegida (o nada: queda la cara en blanco). */
-export function Escena({ id, personas }: { id: number; personas: (Persona | undefined)[] }) {
+export function Escena({ id, personas, tam = [] }: { id: number; personas: (Persona | undefined)[]; tam?: number[] }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const e = ESCENAS.find(x => x.id === id);
   if (!e) return null;
   return (
     <svg viewBox={`0 0 ${e.w} ${e.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Escena ${e.nombre}`}>
-      <defs>{e.slots.map((m, i) => <clipPath key={i} id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath>)}</defs>
+      <defs>{e.slots.map((m, i) => <clipPath key={i} id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx * (tam[i] ?? 1)} ry={m.ry * (tam[i] ?? 1)} /></clipPath>)}</defs>
       <image href={e.src} x="0" y="0" width={e.w} height={e.h} />
-      {e.slots.map((m, i) => {
+      {e.slots.map((m0, i) => {
         const pr = personas[i];
+        const t = tam[i] ?? 1;
+        const m = { ...m0, rx: m0.rx * t, ry: m0.ry * t };
         const bw = 2 * m.rx * 1.08 * (pr?.zoom ?? 1), bh = 2 * m.ry * 1.1 * (pr?.zoom ?? 1);
         return (
           <g key={i}>
             <g clipPath={`url(#esc${uid}${i})`}>
               <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
-              {pr && <image href={pr.foto} x={m.cx - bw / 2 + (pr.ox ?? 0) * 2 * m.rx} y={m.cy - bh / 2 + (pr.oy ?? 0) * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" />}
+              {pr && <image href={pr.foto} x={m.cx - bw / 2 + (pr.ox ?? 0) * 2 * m.rx} y={m.cy - bh / 2 + (pr.oy ?? 0) * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${pr.rot ?? 0} ${m.cx + (pr.ox ?? 0) * 2 * m.rx} ${m.cy + (pr.oy ?? 0) * 2 * m.ry})`} />}
             </g>
             <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="2.5" />
-            {m.hat && <image href={m.hat.src} x={m.hat.x} y={m.hat.y} width={m.hat.w} height={m.hat.h} />}
+            {m0.hat && <image href={m0.hat.src} x={m0.hat.x} y={m0.hat.y} width={m0.hat.w} height={m0.hat.h} />}
           </g>
         );
       })}
@@ -350,7 +352,7 @@ html,body{margin:0;padding:0;background:#fff}
         <div className="grid md:grid-cols-2 gap-3">
           {personas.map(p => (
             <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex gap-4">
-              <div className="w-28 h-48 shrink-0"><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
+              <div className="w-28 h-48 shrink-0"><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} rot={p.rot} /></div>
               <div className="flex-1 min-w-0 space-y-2.5">
                 <input value={p.nombre} onChange={e => cambiar(p.id, { nombre: e.target.value })} placeholder="Nombre"
                   className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2.5 py-1.5 text-sm font-bold outline-none focus:border-blue-500" />
@@ -360,10 +362,10 @@ html,body{margin:0;padding:0;background:#fff}
                       className={`px-2 py-1 rounded-lg text-[11px] font-black border ${p.modelo === m.id ? 'bg-blue-600 border-blue-500 text-white' : 'border-slate-700 text-slate-400 hover:text-white'}`}>{m.nombre}</button>
                   ))}
                 </div>
-                {([['Tamaño de la cara', 'zoom', 0.6, 2.5, 0.05], ['Mover a los costados', 'ox', -0.5, 0.5, 0.01], ['Mover arriba / abajo', 'oy', -0.5, 0.5, 0.01]] as const).map(([et, campo, mn, mx, st]) => (
+                {([['Tamaño de la cara', 'zoom', 0.6, 2.5, 0.05], ['Mover a los costados', 'ox', -0.5, 0.5, 0.01], ['Mover arriba / abajo', 'oy', -0.5, 0.5, 0.01], ['Girar la cara', 'rot', -180, 180, 5]] as const).map(([et, campo, mn, mx, st]) => (
                   <label key={campo} className="block">
-                    <span className="text-[10px] text-slate-500 uppercase font-bold">{et}</span>
-                    <input type="range" min={mn} max={mx} step={st} value={p[campo]} onChange={e => cambiar(p.id, { [campo]: Number(e.target.value) })} className="w-full accent-blue-500" />
+                    <span className="text-[10px] text-slate-500 uppercase font-bold">{et}{campo === 'rot' ? ` · ${p.rot ?? 0}°` : ''}</span>
+                    <input type="range" min={mn} max={mx} step={st} value={p[campo] ?? 0} onChange={e => cambiar(p.id, { [campo]: Number(e.target.value) })} className="w-full accent-blue-500" />
                   </label>
                 ))}
                 <label className="block">
@@ -402,17 +404,18 @@ html,body{margin:0;padding:0;background:#fff}
               const def = ESCENAS.find(x => x.id === it.escena)!;
               return (
                 <div key={it.id} className="bg-slate-800/60 border border-slate-700 rounded-2xl p-4 flex gap-4">
-                  <div className="w-32 h-44 shrink-0 bg-white rounded-lg p-1"><Escena id={it.escena} personas={it.caras.map(c => personas.find(x => x.id === c))} /></div>
+                  <div className="w-32 h-44 shrink-0 bg-white rounded-lg p-1"><Escena id={it.escena} personas={it.caras.map(c => personas.find(x => x.id === c))} tam={it.tam} /></div>
                   <div className="flex-1 min-w-0 space-y-2">
                     <p className="font-black text-white text-sm">{def.nombre}</p>
                     {def.slots.map((_, i) => (
                       <label key={i} className="block">
-                        <span className="text-[10px] text-slate-500 uppercase font-bold">Cara {i + 1}</span>
+                        <span className="text-[10px] text-slate-500 uppercase font-bold">Cara {i + 1} · óvalo {Math.round((it.tam?.[i] ?? 1) * 100)} %</span>
                         <select value={it.caras[i] ?? ''} onChange={e => cambiarEscena(it.id, { caras: it.caras.map((c, j) => j === i ? (e.target.value || null) : c) })}
                           className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-sm">
                           <option value="">(en blanco)</option>
                           {personas.map(pp => <option key={pp.id} value={pp.id}>{pp.nombre || 'Sin nombre'}</option>)}
                         </select>
+                        <input type="range" min={0.6} max={2} step={0.05} value={it.tam?.[i] ?? 1} title="Tamaño del óvalo de la cara" onChange={e => cambiarEscena(it.id, { tam: def.slots.map((_, j) => j === i ? Number(e.target.value) : (it.tam?.[j] ?? 1)) })} className="w-full accent-blue-500" />
                       </label>
                     ))}
                     <label className="block">
@@ -463,7 +466,7 @@ html,body{margin:0;padding:0;background:#fff}
                   <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: '2%' }}>
                     {grupo.map(p => (
                       <div key={p.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
-                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}>{p.persona ? <Duende modelo={p.persona.modelo} foto={p.persona.foto} zoom={p.persona.zoom} ox={p.persona.ox} oy={p.persona.oy} /> : <Escena id={p.escena!.escena} personas={p.escena!.caras.map(c => personas.find(x => x.id === c))} />}</div>
+                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}>{p.persona ? <Duende modelo={p.persona.modelo} foto={p.persona.foto} zoom={p.persona.zoom} ox={p.persona.ox} oy={p.persona.oy} rot={p.persona.rot} /> : <Escena id={p.escena!.escena} personas={p.escena!.caras.map(c => personas.find(x => x.id === c))} tam={p.escena!.tam} />}</div>
                         {nombres && <div style={{ fontWeight: 800, color: '#2e7d3a', fontSize: 'clamp(9px, 1.6vw, 15px)', textAlign: 'center', paddingTop: 4, lineHeight: 1.1 }}>{p.nombre}</div>}
                       </div>
                     ))}
