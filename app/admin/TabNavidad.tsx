@@ -10,6 +10,8 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 
 type Modelo = 1 | 2 | 3 | 4 | 5 | 6;
 type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number };
+type EscenaItem = { id: string; escena: number; caras: (string | null)[]; escala?: number; imprimir: boolean };
+type Item = { key: string; nombre: string; escala?: number; persona?: Persona; escena?: EscenaItem };
 
 const MODELOS: { id: Modelo; nombre: string }[] = [
   { id: 1, nombre: 'Clásico' }, { id: 2, nombre: 'Con regalos' }, { id: 3, nombre: 'Brazos arriba' }, { id: 4, nombre: 'Con falda' },
@@ -21,8 +23,19 @@ const IMAGENES: Record<5 | 6, { src: string; w: number; h: number; cx: number; c
   5: { src: '/duendes/duende-5.jpg', w: 800, h: 1194, cx: 349, cy: 406, rx: 160, ry: 122 },
   6: { src: '/duendes/duende-6.jpg', w: 800, h: 1217, cx: 381, cy: 375, rx: 152, ry: 128 },
 };
+/** Escenas con varios duendes: la imagen base (sin gorros sueltos), el óvalo de cada cara y, si hace falta, el gorro que va por encima de la foto. */
+type SlotEscena = { cx: number; cy: number; rx: number; ry: number; hat?: { src: string; x: number; y: number; w: number; h: number } };
+const ESCENAS: { id: number; nombre: string; src: string; w: number; h: number; slots: SlotEscena[] }[] = [
+  { id: 71, nombre: 'Cargado en brazos', src: '/duendes/escenas/escena-71.png', w: 444, h: 764, slots: [{"cx":178,"cy":238,"rx":42,"ry":48,"hat":{"src":"/duendes/escenas/escena-71-gorro-0.png","x":53,"y":92,"w":215,"h":155}},{"cx":345,"cy":296,"rx":40,"ry":46,"hat":{"src":"/duendes/escenas/escena-71-gorro-1.png","x":262,"y":178,"w":179,"h":130}}] },
+  { id: 72, nombre: 'Cuatro duendes', src: '/duendes/escenas/escena-72.png', w: 541, h: 927, slots: [{"cx":148,"cy":135,"rx":58,"ry":55},{"cx":348,"cy":205,"rx":48,"ry":58},{"cx":112,"cy":537,"rx":48,"ry":52},{"cx":368,"cy":563,"rx":52,"ry":52}] },
+  { id: 73, nombre: 'Con regalo', src: '/duendes/escenas/escena-73.png', w: 587, h: 725, slots: [{"cx":125,"cy":332,"rx":44,"ry":48,"hat":{"src":"/duendes/escenas/escena-73-gorro-0.png","x":40,"y":210,"w":170,"h":125}},{"cx":487,"cy":340,"rx":44,"ry":48,"hat":{"src":"/duendes/escenas/escena-73-gorro-1.png","x":390,"y":218,"w":192,"h":125}}] },
+  { id: 74, nombre: 'En la escalera', src: '/duendes/escenas/escena-74.png', w: 466, h: 674, slots: [{"cx":125,"cy":152,"rx":38,"ry":42,"hat":{"src":"/duendes/escenas/escena-74-gorro-0.png","x":40,"y":56,"w":145,"h":98}},{"cx":358,"cy":365,"rx":36,"ry":40,"hat":{"src":"/duendes/escenas/escena-74-gorro-1.png","x":300,"y":264,"w":152,"h":105}}] },
+  { id: 75, nombre: 'Abriendo regalos', src: '/duendes/escenas/escena-75.png', w: 388, h: 422, slots: [{"cx":96,"cy":118,"rx":34,"ry":38,"hat":{"src":"/duendes/escenas/escena-73-gorro-0.png","x":30,"y":38,"w":94,"h":69}},{"cx":306,"cy":204,"rx":32,"ry":36,"hat":{"src":"/duendes/escenas/escena-73-gorro-1.png","x":250,"y":128,"w":96,"h":63}}] },
+  { id: 76, nombre: 'Con el arbolito', src: '/duendes/escenas/escena-76.png', w: 390, h: 421, slots: [{"cx":66,"cy":160,"rx":33,"ry":37,"hat":{"src":"/duendes/escenas/escena-73-gorro-0.png","x":0,"y":80,"w":85,"h":63}},{"cx":306,"cy":207,"rx":31,"ry":35,"hat":{"src":"/duendes/escenas/escena-73-gorro-1.png","x":250,"y":130,"w":96,"h":63}}] },
+];
 const PIEL = '#f6d3b3', SOMBRA = '#e3b08a', VERDE = '#2fa84f', VERDE_OSC = '#2e7d3a', ROJO = '#e53935', ORO = '#ffd93b', MARRON = '#5a3a22';
 const LS = 'navidad_duendes';
+const LS_ESC = 'navidad_escenas';
 const nuevoId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
 const PALETA: Record<1 | 2 | 3 | 4, { gorro: string; banda: string; torso: string; cuello: string; piernas: string; botas: string; medias: boolean }> = {
@@ -171,6 +184,33 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0 }: { modelo: Mod
   );
 }
 
+/** Una escena con varios duendes. `personas` trae, para cada cara, la persona elegida (o nada: queda la cara en blanco). */
+export function Escena({ id, personas }: { id: number; personas: (Persona | undefined)[] }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const e = ESCENAS.find(x => x.id === id);
+  if (!e) return null;
+  return (
+    <svg viewBox={`0 0 ${e.w} ${e.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Escena ${e.nombre}`}>
+      <defs>{e.slots.map((m, i) => <clipPath key={i} id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath>)}</defs>
+      <image href={e.src} x="0" y="0" width={e.w} height={e.h} />
+      {e.slots.map((m, i) => {
+        const pr = personas[i];
+        const bw = 2 * m.rx * 1.08 * (pr?.zoom ?? 1), bh = 2 * m.ry * 1.1 * (pr?.zoom ?? 1);
+        return (
+          <g key={i}>
+            <g clipPath={`url(#esc${uid}${i})`}>
+              <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
+              {pr && <image href={pr.foto} x={m.cx - bw / 2 + (pr.ox ?? 0) * 2 * m.rx} y={m.cy - bh / 2 + (pr.oy ?? 0) * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" />}
+            </g>
+            <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="2.5" />
+            {m.hat && <image href={m.hat.src} x={m.hat.x} y={m.hat.y} width={m.hat.w} height={m.hat.h} />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 const leerFoto = (file: File): Promise<string> => new Promise((res, rej) => {
   const r = new FileReader();
   r.onerror = () => rej(new Error('lectura'));
@@ -191,6 +231,7 @@ const leerFoto = (file: File): Promise<string> => new Promise((res, rej) => {
 
 export default function TabNavidad() {
   const [personas, setPersonas] = useState<Persona[]>([]);
+  const [escenas, setEscenas] = useState<EscenaItem[]>([]);
   const [listo, setListo] = useState(false);
   const [modeloNuevo, setModeloNuevo] = useState<Modelo>(1);
   const [aviso, setAviso] = useState('');
@@ -203,6 +244,7 @@ export default function TabNavidad() {
 
   useEffect(() => {
     try { const raw = localStorage.getItem(LS); if (raw) setPersonas(JSON.parse(raw)); } catch { /* sin localStorage */ }
+    try { const raw = localStorage.getItem(LS_ESC); if (raw) setEscenas(JSON.parse(raw)); } catch { /* sin localStorage */ }
     setListo(true);
   }, []);
   useEffect(() => {
@@ -210,6 +252,10 @@ export default function TabNavidad() {
     try { localStorage.setItem(LS, JSON.stringify(personas)); }
     catch { setAviso('No entran más fotos guardadas en este navegador: se mantienen hasta que cierres la pestaña.'); }
   }, [personas, listo]);
+  useEffect(() => {
+    if (!listo) return;
+    try { localStorage.setItem(LS_ESC, JSON.stringify(escenas)); } catch { /* sin lugar */ }
+  }, [escenas, listo]);
 
   const subir = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -227,11 +273,24 @@ export default function TabNavidad() {
     if (fallo) setAviso(`${fallo} ${fallo === 1 ? 'archivo no se pudo leer' : 'archivos no se pudieron leer'} (probá con JPG o PNG).`);
   };
   const cambiar = (id: string, c: Partial<Persona>) => setPersonas(p => p.map(x => x.id === id ? { ...x, ...c } : x));
-  const quitar = (id: string) => setPersonas(p => p.filter(x => x.id !== id));
+  const quitar = (id: string) => { setPersonas(p => p.filter(x => x.id !== id)); setEscenas(es => es.map(e => ({ ...e, caras: e.caras.map(c => c === id ? null : c) }))); };
+  const sumarEscena = (id: number) => {
+    const e = ESCENAS.find(x => x.id === id)!;
+    // las caras se reparten entre las personas que ya subiste, en orden
+    setEscenas(es => [...es, { id: nuevoId(), escena: id, caras: e.slots.map((_, i) => personas[i]?.id ?? null), imprimir: true }]);
+  };
+  const cambiarEscena = (id: string, c: Partial<EscenaItem>) => setEscenas(es => es.map(x => x.id === id ? { ...x, ...c } : x));
+  const quitarEscena = (id: string) => setEscenas(es => es.filter(x => x.id !== id));
 
-  const aImprimir = personas.filter(p => p.imprimir);
+  const aImprimir: Item[] = [
+    ...personas.filter(p => p.imprimir).map(p => ({ key: p.id, nombre: p.nombre, escala: p.escala, persona: p })),
+    ...escenas.filter(e => e.imprimir).map(e => ({
+      key: e.id, escala: e.escala, escena: e,
+      nombre: e.caras.map(c => personas.find(p => p.id === c)?.nombre).filter(Boolean).join(' y '),
+    })),
+  ];
   const porHoja = cols * filas;
-  const hojas: Persona[][] = [];
+  const hojas: Item[][] = [];
   for (let i = 0; i < aImprimir.length; i += porHoja) hojas.push(aImprimir.slice(i, i + porHoja));
 
   const imprimir = () => {
@@ -323,6 +382,57 @@ html,body{margin:0;padding:0;background:#fff}
         </div>
       </div>
 
+      {/* Escenas con varios duendes */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div>
+          <p className="font-black text-white">Escenas con varios duendes <span className="text-slate-500 font-bold text-sm">(opcional)</span></p>
+          <p className="text-xs text-slate-400">Tocá una escena para sumarla y elegí qué empleado va en cada cara. Usan las mismas fotos y ajustes que subiste arriba.</p>
+        </div>
+        <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
+          {ESCENAS.map(e => (
+            <button key={e.id} type="button" onClick={() => sumarEscena(e.id)} className="rounded-2xl border border-slate-700 hover:border-blue-500 p-3 text-center transition">
+              <div className="h-36 bg-white rounded-lg p-1"><Escena id={e.id} personas={[]} /></div>
+              <p className="text-xs font-black text-white mt-1.5">+ {e.nombre}</p>
+            </button>
+          ))}
+        </div>
+        {escenas.length > 0 && (
+          <div className="grid md:grid-cols-2 gap-3">
+            {escenas.map(it => {
+              const def = ESCENAS.find(x => x.id === it.escena)!;
+              return (
+                <div key={it.id} className="bg-slate-800/60 border border-slate-700 rounded-2xl p-4 flex gap-4">
+                  <div className="w-32 h-44 shrink-0 bg-white rounded-lg p-1"><Escena id={it.escena} personas={it.caras.map(c => personas.find(x => x.id === c))} /></div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <p className="font-black text-white text-sm">{def.nombre}</p>
+                    {def.slots.map((_, i) => (
+                      <label key={i} className="block">
+                        <span className="text-[10px] text-slate-500 uppercase font-bold">Cara {i + 1}</span>
+                        <select value={it.caras[i] ?? ''} onChange={e => cambiarEscena(it.id, { caras: it.caras.map((c, j) => j === i ? (e.target.value || null) : c) })}
+                          className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-sm">
+                          <option value="">(en blanco)</option>
+                          {personas.map(pp => <option key={pp.id} value={pp.id}>{pp.nombre || 'Sin nombre'}</option>)}
+                        </select>
+                      </label>
+                    ))}
+                    <label className="block">
+                      <span className="text-[10px] text-slate-500 uppercase font-bold">Tamaño en la hoja · {Math.round((it.escala ?? 1) * 100)} %</span>
+                      <input type="range" min={0.5} max={1.5} step={0.05} value={it.escala ?? 1} onChange={e => cambiarEscena(it.id, { escala: Number(e.target.value) })} className="w-full accent-blue-500" />
+                    </label>
+                    <div className="flex items-center justify-between pt-1">
+                      <label className="flex items-center gap-2 text-xs font-bold text-slate-400 cursor-pointer select-none">
+                        <input type="checkbox" checked={it.imprimir} onChange={e => cambiarEscena(it.id, { imprimir: e.target.checked })} className="accent-blue-500" />Imprimir
+                      </label>
+                      <button type="button" onClick={() => quitarEscena(it.id)} title="Quitar" className="p-1.5 text-slate-500 hover:text-red-400"><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Hoja */}
       {aImprimir.length > 0 && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
@@ -352,8 +462,8 @@ html,body{margin:0;padding:0;background:#fff}
                   </div>
                   <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: '2%' }}>
                     {grupo.map(p => (
-                      <div key={p.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
-                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}><Duende modelo={p.modelo} foto={p.foto} zoom={p.zoom} ox={p.ox} oy={p.oy} /></div>
+                      <div key={p.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
+                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}>{p.persona ? <Duende modelo={p.persona.modelo} foto={p.persona.foto} zoom={p.persona.zoom} ox={p.persona.ox} oy={p.persona.oy} /> : <Escena id={p.escena!.escena} personas={p.escena!.caras.map(c => personas.find(x => x.id === c))} />}</div>
                         {nombres && <div style={{ fontWeight: 800, color: '#2e7d3a', fontSize: 'clamp(9px, 1.6vw, 15px)', textAlign: 'center', paddingTop: 4, lineHeight: 1.1 }}>{p.nombre}</div>}
                       </div>
                     ))}
