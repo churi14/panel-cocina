@@ -8,7 +8,7 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 // Las fotos quedan guardadas solo en este navegador (localStorage).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Modelo = 1 | 2 | 3 | 4 | 5 | 6;
+type Modelo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number; rot?: number };
 type EscenaItem = { id: string; escena: number; caras: (string | null)[]; tam?: number[]; rot?: number[]; escala?: number; imprimir: boolean };
 type Item = { key: string; nombre: string; escala?: number; persona?: Persona; escena?: EscenaItem };
@@ -16,12 +16,24 @@ type Item = { key: string; nombre: string; escala?: number; persona?: Persona; e
 const MODELOS: { id: Modelo; nombre: string }[] = [
   { id: 1, nombre: 'Clásico' }, { id: 2, nombre: 'Con regalos' }, { id: 3, nombre: 'Brazos arriba' }, { id: 4, nombre: 'Con falda' },
   { id: 5, nombre: 'Con short' }, { id: 6, nombre: 'Orejón' },
+  { id: 7, nombre: 'Papá Noel con regalo' },
+  { id: 8, nombre: 'Galletita' },
+  { id: 9, nombre: 'Papá Noel saludando' },
+  { id: 10, nombre: 'Mamá Noel saludando' },
+  { id: 11, nombre: 'Niño Noel' },
+  { id: 12, nombre: 'Mamá Noel de delantal' },
 ];
 
 /** Modelos hechos con una imagen: la foto se pone como un óvalo sobre la cara dibujada (medidas en píxeles de la imagen). */
-const IMAGENES: Record<5 | 6, { src: string; w: number; h: number; cx: number; cy: number; rx: number; ry: number }> = {
+const IMAGENES: Record<number, { src: string; w: number; h: number; cx: number; cy: number; rx: number; ry: number }> = {
   5: { src: '/duendes/duende-5.jpg', w: 800, h: 1194, cx: 349, cy: 406, rx: 160, ry: 122 },
   6: { src: '/duendes/duende-6.jpg', w: 800, h: 1217, cx: 381, cy: 375, rx: 152, ry: 128 },
+  7: { src: '/duendes/duende-7.png', w: 510, h: 784, cx: 272, cy: 214, rx: 93, ry: 95 },
+  8: { src: '/duendes/duende-8.png', w: 584, h: 858, cx: 295, cy: 346, rx: 113, ry: 112 },
+  9: { src: '/duendes/duende-9.png', w: 257, h: 390, cx: 123, cy: 137, rx: 61, ry: 60 },
+  10: { src: '/duendes/duende-10.png', w: 308, h: 512, cx: 95, cy: 272, rx: 61, ry: 61 },
+  11: { src: '/duendes/duende-11.png', w: 283, h: 545, cx: 141, cy: 153, rx: 56, ry: 56 },
+  12: { src: '/duendes/duende-12.png', w: 293, h: 534, cx: 139, cy: 160, rx: 61, ry: 61 },
 };
 /** Escenas con varios duendes: la imagen base (sin gorros sueltos), el óvalo de cada cara y, si hace falta, el gorro que va por encima de la foto. */
 type SlotEscena = { cx: number; cy: number; rx: number; ry: number; hat?: { src: string; x: number; y: number; w: number; h: number } };
@@ -49,7 +61,7 @@ const PALETA: Record<1 | 2 | 3 | 4, { gorro: string; banda: string; torso: strin
 export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { modelo: Modelo; foto?: string; zoom?: number; ox?: number; oy?: number; rot?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   if (modelo >= 5) {
-    const m = IMAGENES[modelo as 5 | 6];
+    const m = IMAGENES[modelo];
     const bw = 2 * m.rx * 1.08 * zoom, bh = 2 * m.ry * 1.1 * zoom;
     return (
       <svg viewBox={`0 0 ${m.w} ${m.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Duende ${MODELOS[modelo - 1].nombre}`}>
