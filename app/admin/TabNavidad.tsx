@@ -8,7 +8,7 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 // Las fotos quedan guardadas solo en este navegador (localStorage).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Modelo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+type Modelo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
 type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number; rot?: number };
 type EscenaItem = { id: string; escena: number; caras: (string | null)[]; tam?: number[]; rot?: number[]; escala?: number; imprimir: boolean };
 type Item = { key: string; nombre: string; escala?: number; persona?: Persona; escena?: EscenaItem };
@@ -22,6 +22,10 @@ const MODELOS: { id: Modelo; nombre: string }[] = [
   { id: 10, nombre: 'Mamá Noel saludando' },
   { id: 11, nombre: 'Niño Noel' },
   { id: 12, nombre: 'Mamá Noel de delantal' },
+  { id: 13, nombre: 'Grinch' },
+  { id: 14, nombre: 'Grinchita' },
+  { id: 15, nombre: 'Grinch peludo' },
+  { id: 16, nombre: 'Grinch con suéter' },
 ];
 
 /** Modelos hechos con una imagen: la foto se pone como un óvalo sobre la cara dibujada (medidas en píxeles de la imagen). */
@@ -34,6 +38,10 @@ const IMAGENES: Record<number, { src: string; w: number; h: number; cx: number; 
   10: { src: '/duendes/duende-10.png', w: 308, h: 512, cx: 95, cy: 272, rx: 61, ry: 61 },
   11: { src: '/duendes/duende-11.png', w: 283, h: 545, cx: 141, cy: 153, rx: 56, ry: 56 },
   12: { src: '/duendes/duende-12.png', w: 293, h: 534, cx: 139, cy: 160, rx: 61, ry: 61 },
+  13: { src: '/duendes/duende-13.png', w: 399, h: 867, cx: 218, cy: 222, rx: 70, ry: 60 },
+  14: { src: '/duendes/duende-14.png', w: 232, h: 427, cx: 123, cy: 129, rx: 43, ry: 41 },
+  15: { src: '/duendes/duende-15.png', w: 172, h: 476, cx: 83, cy: 112, rx: 34, ry: 27 },
+  16: { src: '/duendes/duende-16.png', w: 309, h: 626, cx: 162, cy: 146, rx: 58, ry: 58 },
 };
 /** Escenas con varios duendes: la imagen base (sin gorros sueltos), el óvalo de cada cara y, si hace falta, el gorro que va por encima de la foto. */
 type SlotEscena = { cx: number; cy: number; rx: number; ry: number; hat?: { src: string; x: number; y: number; w: number; h: number } };
