@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -58,6 +58,28 @@ const ESCENAS: { id: number; nombre: string; src: string; w: number; h: number; 
 ];
 const PIEL = '#f6d3b3', SOMBRA = '#e3b08a', VERDE = '#2fa84f', VERDE_OSC = '#2e7d3a', ROJO = '#e53935', ORO = '#ffd93b', MARRON = '#5a3a22';
 const LS = 'navidad_duendes';
+const LS_EST = 'navidad_estilo';
+
+/** Cómo se mezcla la foto con el cuerpo del duende (se aplica a todas las caras). */
+type Estilo = { suave: number; contorno: boolean; brillo: number; contraste: number; saturacion: number; tinte: number };
+const ESTILO0: Estilo = { suave: 0.2, contorno: false, brillo: 1, contraste: 1, saturacion: 1, tinte: 0.15 };
+const EstiloCtx = createContext<Estilo>(ESTILO0);
+const filtroFoto = (e: Estilo) => `brightness(${e.brillo}) contrast(${e.contraste}) saturate(${e.saturacion})`;
+/** Máscara ovalada con el borde difuminado: en vez de recortar la foto de golpe, se va desvaneciendo hacia afuera. */
+function MascaraCara({ id, cx, cy, rx, ry, suave }: { id: string; cx: number; cy: number; rx: number; ry: number; suave: number }) {
+  const ini = Math.max(0, Math.min(0.98, 1 - suave));
+  return (
+    <>
+      <radialGradient id={`${id}g`} cx="0.5" cy="0.5" r="0.5">
+        <stop offset={ini} stopColor="#fff" stopOpacity="1" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
+      </radialGradient>
+      <mask id={id} maskUnits="userSpaceOnUse" x={cx - rx * 1.3} y={cy - ry * 1.3} width={rx * 2.6} height={ry * 2.6}>
+        <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill={suave > 0 ? `url(#${id}g)` : '#fff'} />
+      </mask>
+    </>
+  );
+}
+
 const LS_ESC = 'navidad_escenas';
 const nuevoId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random()));
 
@@ -71,20 +93,22 @@ const PALETA: Record<1 | 2 | 3 | 4, { gorro: string; banda: string; torso: strin
 /** Un duende de pie. Si hay foto, la cara va dentro del óvalo y el gorro queda por encima (como en los modelos de ejemplo). */
 export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { modelo: Modelo; foto?: string; zoom?: number; ox?: number; oy?: number; rot?: number }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const est = useContext(EstiloCtx);
   if (modelo >= 5) {
     const m = IMAGENES[modelo];
     const bw = 2 * m.rx * 1.08 * zoom, bh = 2 * m.ry * 1.1 * zoom;
     return (
       <svg viewBox={`0 0 ${m.w} ${m.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Duende ${MODELOS[modelo - 1].nombre}`}>
-        <defs><clipPath id={`cara${uid}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath></defs>
+        <defs><MascaraCara id={`cara${uid}`} cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} suave={est.suave} /></defs>
         <image href={m.src} x="0" y="0" width={m.w} height={m.h} />
         {foto && (
           <g>
-            <g clipPath={`url(#cara${uid})`}>
+            <g mask={`url(#cara${uid})`}>
               <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
-              <image href={foto} x={m.cx - bw / 2 + ox * 2 * m.rx} y={m.cy - bh / 2 + oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${m.cx + ox * 2 * m.rx} ${m.cy + oy * 2 * m.ry})`} />
+              <image href={foto} style={{ filter: filtroFoto(est) }} x={m.cx - bw / 2 + ox * 2 * m.rx} y={m.cy - bh / 2 + oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${m.cx + ox * 2 * m.rx} ${m.cy + oy * 2 * m.ry})`} />
+              {est.tinte > 0 && <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill="#ff9d6b" opacity={est.tinte} style={{ mixBlendMode: 'multiply' }} />}
             </g>
-            <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="4" />
+            {est.contorno && <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="4" />}
           </g>
         )}
       </svg>
@@ -99,7 +123,7 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { mo
   return (
     <svg viewBox="0 -45 200 385" xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Duende ${MODELOS[modelo - 1].nombre}`}>
       <defs>
-        <clipPath id={`cara${uid}`}><ellipse cx="100" cy="104" rx="35" ry="38" /></clipPath>
+        <MascaraCara id={`cara${uid}`} cx={100} cy={104} rx={35} ry={38} suave={est.suave} />
         <pattern id={`med${uid}`} width="12" height="12" patternUnits="userSpaceOnUse">
           <rect width="12" height="6" fill="#ffffff" /><rect y="6" width="12" height="6" fill={ROJO} />
         </pattern>
@@ -183,11 +207,12 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { mo
       {/* cara */}
       {foto ? (
         <g>
-          <g clipPath={`url(#cara${uid})`}>
+          <g mask={`url(#cara${uid})`}>
             <rect x="60" y="62" width="80" height="84" fill={PIEL} />
-            <image href={foto} x={100 - w / 2 + ox * 76} y={104 - h / 2 + oy * 84} width={w} height={h} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${100 + ox * 76} ${104 + oy * 84})`} />
+            <image href={foto} style={{ filter: filtroFoto(est) }} x={100 - w / 2 + ox * 76} y={104 - h / 2 + oy * 84} width={w} height={h} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot} ${100 + ox * 76} ${104 + oy * 84})`} />
+            {est.tinte > 0 && <rect x="60" y="62" width="80" height="84" fill="#ff9d6b" opacity={est.tinte} style={{ mixBlendMode: 'multiply' }} />}
           </g>
-          <ellipse cx="100" cy="104" rx="35" ry="38" fill="none" stroke={SOMBRA} strokeWidth="1.5" />
+          {est.contorno && <ellipse cx="100" cy="104" rx="35" ry="38" fill="none" stroke={SOMBRA} strokeWidth="1.5" />}
         </g>
       ) : (
         <g>
@@ -210,6 +235,7 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { mo
 /** Una escena con varios duendes. `personas` trae, para cada cara, la persona elegida (o nada: queda la cara en blanco). */
 export function Escena({ id, personas, aj = [] }: { id: number; personas: (Persona | undefined)[]; aj?: Partial<Aj>[] }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const est = useContext(EstiloCtx);
   const e = ESCENAS.find(x => x.id === id);
   if (!e) return null;
   return (
@@ -222,12 +248,13 @@ export function Escena({ id, personas, aj = [] }: { id: number; personas: (Perso
         const bw = 2 * m.rx * 1.08 * a.zoom, bh = 2 * m.ry * 1.1 * a.zoom;
         return (
           <g key={i}>
-            <defs><clipPath id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath></defs>
-            <g clipPath={`url(#esc${uid}${i})`}>
+            <defs><MascaraCara id={`esc${uid}${i}`} cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} suave={est.suave} /></defs>
+            <g mask={`url(#esc${uid}${i})`}>
               <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
-              {pr && <image href={pr.foto} x={m.cx - bw / 2 + a.ox * 2 * m.rx} y={m.cy - bh / 2 + a.oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${a.rot} ${m.cx + a.ox * 2 * m.rx} ${m.cy + a.oy * 2 * m.ry})`} />}
+              {pr && <image href={pr.foto} style={{ filter: filtroFoto(est) }} x={m.cx - bw / 2 + a.ox * 2 * m.rx} y={m.cy - bh / 2 + a.oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${a.rot} ${m.cx + a.ox * 2 * m.rx} ${m.cy + a.oy * 2 * m.ry})`} />}
+              {pr && est.tinte > 0 && <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill="#ff9d6b" opacity={est.tinte} style={{ mixBlendMode: 'multiply' }} />}
             </g>
-            <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="2.5" />
+            {est.contorno && <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="2.5" />}
             {m0.hat && <image href={m0.hat.src} x={m0.hat.x} y={m0.hat.y} width={m0.hat.w} height={m0.hat.h} />}
           </g>
         );
@@ -257,6 +284,7 @@ const leerFoto = (file: File): Promise<string> => new Promise((res, rej) => {
 export default function TabNavidad() {
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [escenas, setEscenas] = useState<EscenaItem[]>([]);
+  const [estilo, setEstilo] = useState<Estilo>(ESTILO0);
   const [listo, setListo] = useState(false);
   const [modeloNuevo, setModeloNuevo] = useState<Modelo>(1);
   const [aviso, setAviso] = useState('');
@@ -269,6 +297,7 @@ export default function TabNavidad() {
 
   useEffect(() => {
     try { const raw = localStorage.getItem(LS); if (raw) setPersonas(JSON.parse(raw)); } catch { /* sin localStorage */ }
+    try { const raw = localStorage.getItem(LS_EST); if (raw) setEstilo({ ...ESTILO0, ...JSON.parse(raw) }); } catch { /* sin localStorage */ }
     try { const raw = localStorage.getItem(LS_ESC); if (raw) setEscenas(JSON.parse(raw)); } catch { /* sin localStorage */ }
     setListo(true);
   }, []);
@@ -277,6 +306,10 @@ export default function TabNavidad() {
     try { localStorage.setItem(LS, JSON.stringify(personas)); }
     catch { setAviso('No entran más fotos guardadas en este navegador: se mantienen hasta que cierres la pestaña.'); }
   }, [personas, listo]);
+  useEffect(() => {
+    if (!listo) return;
+    try { localStorage.setItem(LS_EST, JSON.stringify(estilo)); } catch { /* sin lugar */ }
+  }, [estilo, listo]);
   useEffect(() => {
     if (!listo) return;
     try { localStorage.setItem(LS_ESC, JSON.stringify(escenas)); } catch { /* sin lugar */ }
@@ -335,6 +368,7 @@ html,body{margin:0;padding:0;background:#fff}
   };
 
   return (
+    <EstiloCtx.Provider value={estilo}>
     <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex items-center gap-3">
         <div className="w-11 h-11 rounded-xl bg-red-500/10 text-red-400 flex items-center justify-center"><Gift size={22} /></div>
@@ -475,6 +509,31 @@ html,body{margin:0;padding:0;background:#fff}
         )}
       </div>
 
+      {/* Integración de las caras */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-black text-white">Mezclar las caras con el cuerpo</p>
+            <p className="text-xs text-slate-400">Suaviza el borde de la foto y la acerca al color del dibujo. Se aplica a todas las caras, sueltas y en escenas.</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setEstilo({ ...ESTILO0, suave: 0.35, tinte: 0.2, contraste: 1.05, saturacion: 1.1 })} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-black">Sugerido</button>
+            <button type="button" onClick={() => setEstilo({ ...ESTILO0, suave: 0, tinte: 0, contorno: true })} className="px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-white text-xs font-black">Sin mezcla (borde duro)</button>
+          </div>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2">
+          {([['Borde suave', 'suave', 0, 0.6, 0.02, 100], ['Tinte cálido', 'tinte', 0, 0.6, 0.02, 100], ['Brillo', 'brillo', 0.6, 1.5, 0.02, 100], ['Contraste', 'contraste', 0.6, 1.6, 0.02, 100], ['Color (saturación)', 'saturacion', 0, 2, 0.05, 100]] as const).map(([et, k, mn, mx, st, m]) => (
+            <label key={k} className="block">
+              <span className="text-[10px] text-slate-500 uppercase font-bold">{et} · {Math.round(estilo[k] * m)} %</span>
+              <input type="range" min={mn} max={mx} step={st} value={estilo[k]} onChange={e => setEstilo(x => ({ ...x, [k]: Number(e.target.value) }))} className="w-full accent-blue-500" />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-400 cursor-pointer select-none self-end pb-1">
+            <input type="checkbox" checked={estilo.contorno} onChange={e => setEstilo(x => ({ ...x, contorno: e.target.checked }))} className="accent-blue-500" />Dibujar contorno alrededor de la cara
+          </label>
+        </div>
+      </div>
+
       {/* Hoja */}
       {aImprimir.length > 0 && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
@@ -518,5 +577,6 @@ html,body{margin:0;padding:0;background:#fff}
         </div>
       )}
     </div>
+    </EstiloCtx.Provider>
   );
 }
