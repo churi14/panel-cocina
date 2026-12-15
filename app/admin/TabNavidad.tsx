@@ -10,7 +10,10 @@ import { Gift, Upload, Trash2, Printer } from 'lucide-react';
 
 type Modelo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16;
 type Persona = { id: string; nombre: string; foto: string; modelo: Modelo; zoom: number; ox: number; oy: number; imprimir: boolean; escala?: number; rot?: number };
-type EscenaItem = { id: string; escena: number; caras: (string | null)[]; tam?: number[]; rot?: number[]; escala?: number; imprimir: boolean };
+type EscenaItem = { id: string; escena: number; caras: (string | null)[]; aj?: Partial<Aj>[]; escala?: number; imprimir: boolean };
+/** Ajustes de una cara dentro de una escena (independientes de los del duende suelto): tamaño y lugar del óvalo, y zoom, posición y giro de la foto. */
+type Aj = { tam: number; dx: number; dy: number; zoom: number; ox: number; oy: number; rot: number };
+const AJ0: Aj = { tam: 1, dx: 0, dy: 0, zoom: 1, ox: 0, oy: 0, rot: 0 };
 type Item = { key: string; nombre: string; escala?: number; persona?: Persona; escena?: EscenaItem };
 
 const MODELOS: { id: Modelo; nombre: string }[] = [
@@ -205,24 +208,24 @@ export function Duende({ modelo, foto, zoom = 1, ox = 0, oy = 0, rot = 0 }: { mo
 }
 
 /** Una escena con varios duendes. `personas` trae, para cada cara, la persona elegida (o nada: queda la cara en blanco). */
-export function Escena({ id, personas, tam = [], rot = [] }: { id: number; personas: (Persona | undefined)[]; tam?: number[]; rot?: number[] }) {
+export function Escena({ id, personas, aj = [] }: { id: number; personas: (Persona | undefined)[]; aj?: Partial<Aj>[] }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const e = ESCENAS.find(x => x.id === id);
   if (!e) return null;
   return (
     <svg viewBox={`0 0 ${e.w} ${e.h}`} xmlns="http://www.w3.org/2000/svg" style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={`Escena ${e.nombre}`}>
-      <defs>{e.slots.map((m, i) => <clipPath key={i} id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx * (tam[i] ?? 1)} ry={m.ry * (tam[i] ?? 1)} /></clipPath>)}</defs>
       <image href={e.src} x="0" y="0" width={e.w} height={e.h} />
       {e.slots.map((m0, i) => {
         const pr = personas[i];
-        const t = tam[i] ?? 1;
-        const m = { ...m0, rx: m0.rx * t, ry: m0.ry * t };
-        const bw = 2 * m.rx * 1.08 * (pr?.zoom ?? 1), bh = 2 * m.ry * 1.1 * (pr?.zoom ?? 1);
+        const a = { ...AJ0, ...(aj[i] || {}) };
+        const m = { ...m0, cx: m0.cx + a.dx * 2 * m0.rx, cy: m0.cy + a.dy * 2 * m0.ry, rx: m0.rx * a.tam, ry: m0.ry * a.tam };
+        const bw = 2 * m.rx * 1.08 * a.zoom, bh = 2 * m.ry * 1.1 * a.zoom;
         return (
           <g key={i}>
+            <defs><clipPath id={`esc${uid}${i}`}><ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} /></clipPath></defs>
             <g clipPath={`url(#esc${uid}${i})`}>
               <rect x={m.cx - m.rx} y={m.cy - m.ry} width={2 * m.rx} height={2 * m.ry} fill={PIEL} />
-              {pr && <image href={pr.foto} x={m.cx - bw / 2 + (pr.ox ?? 0) * 2 * m.rx} y={m.cy - bh / 2 + (pr.oy ?? 0) * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${rot[i] ?? pr.rot ?? 0} ${m.cx + (pr.ox ?? 0) * 2 * m.rx} ${m.cy + (pr.oy ?? 0) * 2 * m.ry})`} />}
+              {pr && <image href={pr.foto} x={m.cx - bw / 2 + a.ox * 2 * m.rx} y={m.cy - bh / 2 + a.oy * 2 * m.ry} width={bw} height={bh} preserveAspectRatio="xMidYMid slice" transform={`rotate(${a.rot} ${m.cx + a.ox * 2 * m.rx} ${m.cy + a.oy * 2 * m.ry})`} />}
             </g>
             <ellipse cx={m.cx} cy={m.cy} rx={m.rx} ry={m.ry} fill="none" stroke={SOMBRA} strokeWidth="2.5" />
             {m0.hat && <image href={m0.hat.src} x={m0.hat.x} y={m0.hat.y} width={m0.hat.w} height={m0.hat.h} />}
@@ -408,7 +411,7 @@ html,body{margin:0;padding:0;background:#fff}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div>
           <p className="font-black text-white">Escenas con varios duendes <span className="text-slate-500 font-bold text-sm">(opcional)</span></p>
-          <p className="text-xs text-slate-400">Tocá una escena para sumarla y elegí qué empleado va en cada cara. Usan las mismas fotos y ajustes que subiste arriba.</p>
+          <p className="text-xs text-slate-400">Tocá una escena para sumarla y elegí qué empleado va en cada cara. Usan las mismas fotos, pero los ajustes de cada cara en la escena son independientes de los del duende suelto.</p>
         </div>
         <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
           {ESCENAS.map(e => (
@@ -424,22 +427,36 @@ html,body{margin:0;padding:0;background:#fff}
               const def = ESCENAS.find(x => x.id === it.escena)!;
               return (
                 <div key={it.id} className="bg-slate-800/60 border border-slate-700 rounded-2xl p-4 flex gap-4">
-                  <div className="w-32 h-44 shrink-0 bg-white rounded-lg p-1"><Escena id={it.escena} personas={it.caras.map(c => personas.find(x => x.id === c))} tam={it.tam} rot={it.rot} /></div>
+                  <div className="w-32 h-44 shrink-0 bg-white rounded-lg p-1"><Escena id={it.escena} personas={it.caras.map(c => personas.find(x => x.id === c))} aj={it.aj} /></div>
                   <div className="flex-1 min-w-0 space-y-2">
                     <p className="font-black text-white text-sm">{def.nombre}</p>
-                    {def.slots.map((_, i) => (
-                      <label key={i} className="block">
-                        <span className="text-[10px] text-slate-500 uppercase font-bold">Cara {i + 1} · óvalo {Math.round((it.tam?.[i] ?? 1) * 100)} %</span>
-                        <select value={it.caras[i] ?? ''} onChange={e => cambiarEscena(it.id, { caras: it.caras.map((c, j) => j === i ? (e.target.value || null) : c) })}
-                          className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-sm">
-                          <option value="">(en blanco)</option>
-                          {personas.map(pp => <option key={pp.id} value={pp.id}>{pp.nombre || 'Sin nombre'}</option>)}
-                        </select>
-                        <input type="range" min={0.6} max={2} step={0.05} value={it.tam?.[i] ?? 1} title="Tamaño del óvalo de la cara" onChange={e => cambiarEscena(it.id, { tam: def.slots.map((_, j) => j === i ? Number(e.target.value) : (it.tam?.[j] ?? 1)) })} className="w-full accent-blue-500" />
-                        <span className="text-[10px] text-slate-500 uppercase font-bold">Girar la cara · {it.rot?.[i] ?? personas.find(x => x.id === it.caras[i])?.rot ?? 0}°</span>
-                        <input type="range" min={-180} max={180} step={5} value={it.rot?.[i] ?? personas.find(x => x.id === it.caras[i])?.rot ?? 0} onChange={e => cambiarEscena(it.id, { rot: def.slots.map((_, j) => j === i ? Number(e.target.value) : (it.rot?.[j] ?? personas.find(x => x.id === it.caras[j])?.rot ?? 0)) })} className="w-full accent-blue-500" />
-                      </label>
-                    ))}
+                    {def.slots.map((_, i) => {
+                      const a = { ...AJ0, ...(it.aj?.[i] || {}) };
+                      const set = (c: Partial<Aj>) => cambiarEscena(it.id, { aj: def.slots.map((_, j) => j === i ? { ...a, ...c } : (it.aj?.[j] || {})) });
+                      const ctl: [string, keyof Aj, number, number, number, string][] = [
+                        ['Tamaño del óvalo', 'tam', 0.6, 2.5, 0.05, '%'], ['Mover el óvalo ← →', 'dx', -1, 1, 0.02, ''], ['Mover el óvalo ↑ ↓', 'dy', -1, 1, 0.02, ''],
+                        ['Zoom de la foto', 'zoom', 0.6, 3, 0.05, '%'], ['Mover la foto ← →', 'ox', -0.7, 0.7, 0.01, ''], ['Mover la foto ↑ ↓', 'oy', -0.7, 0.7, 0.01, ''], ['Girar la foto', 'rot', -180, 180, 5, '°'],
+                      ];
+                      return (
+                        <details key={i} className="bg-slate-800/60 rounded-xl p-2.5" open={def.slots.length <= 2}>
+                          <summary className="cursor-pointer text-[11px] font-black text-slate-300 select-none">Cara {i + 1}{it.caras[i] ? ` · ${personas.find(x => x.id === it.caras[i])?.nombre ?? ''}` : ''}</summary>
+                          <div className="space-y-1.5 pt-2">
+                            <select value={it.caras[i] ?? ''} onChange={e => cambiarEscena(it.id, { caras: it.caras.map((c, j) => j === i ? (e.target.value || null) : c) })}
+                              className="w-full bg-slate-800 border border-slate-700 text-white rounded-lg px-2 py-1.5 text-sm">
+                              <option value="">(en blanco)</option>
+                              {personas.map(pp => <option key={pp.id} value={pp.id}>{pp.nombre || 'Sin nombre'}</option>)}
+                            </select>
+                            {ctl.map(([et, k, mn, mx, st, u]) => (
+                              <label key={k} className="block">
+                                <span className="text-[10px] text-slate-500 uppercase font-bold">{et}{u === '%' ? ` · ${Math.round(a[k] * 100)} %` : u === '°' ? ` · ${a[k]}°` : ''}</span>
+                                <input type="range" min={mn} max={mx} step={st} value={a[k]} onChange={e => set({ [k]: Number(e.target.value) })} className="w-full accent-blue-500" />
+                              </label>
+                            ))}
+                            <button type="button" onClick={() => set({ ...AJ0 })} className="text-[10px] font-black text-slate-400 hover:text-white">Volver a lo original</button>
+                          </div>
+                        </details>
+                      );
+                    })}
                     <label className="block">
                       <span className="text-[10px] text-slate-500 uppercase font-bold">Tamaño en la hoja · {Math.round((it.escala ?? 1) * 100)} %</span>
                       <input type="range" min={0.5} max={1.5} step={0.05} value={it.escala ?? 1} onChange={e => cambiarEscena(it.id, { escala: Number(e.target.value) })} className="w-full accent-blue-500" />
@@ -488,7 +505,7 @@ html,body{margin:0;padding:0;background:#fff}
                   <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${filas}, 1fr)`, gap: '2%' }}>
                     {grupo.map(p => (
                       <div key={p.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minHeight: 0, minWidth: 0, padding: '2%', boxSizing: 'border-box', border: corte ? '1px dashed #b4b4b8' : 'none', borderRadius: 10 }}>
-                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}>{p.persona ? <Duende modelo={p.persona.modelo} foto={p.persona.foto} zoom={p.persona.zoom} ox={p.persona.ox} oy={p.persona.oy} rot={p.persona.rot} /> : <Escena id={p.escena!.escena} personas={p.escena!.caras.map(c => personas.find(x => x.id === c))} tam={p.escena!.tam} rot={p.escena!.rot} />}</div>
+                        <div style={{ flex: 1, minHeight: 0, width: '100%', transform: `scale(${p.escala ?? 1})`, transformOrigin: '50% 100%' }}>{p.persona ? <Duende modelo={p.persona.modelo} foto={p.persona.foto} zoom={p.persona.zoom} ox={p.persona.ox} oy={p.persona.oy} rot={p.persona.rot} /> : <Escena id={p.escena!.escena} personas={p.escena!.caras.map(c => personas.find(x => x.id === c))} aj={p.escena!.aj} />}</div>
                         {nombres && <div style={{ fontWeight: 800, color: '#2e7d3a', fontSize: 'clamp(9px, 1.6vw, 15px)', textAlign: 'center', paddingTop: 4, lineHeight: 1.1 }}>{p.nombre}</div>}
                       </div>
                     ))}
